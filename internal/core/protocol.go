@@ -54,6 +54,11 @@ func (s *Service) SetAgents(agents []string) error {
 }
 
 func (s *Service) savePersonal(personal config.Personal) error {
+	if s.machine != nil {
+		s.home.Personal = personal
+		return nil
+	}
+
 	if err := config.WritePersonal(s.home.Root, personal); err != nil {
 		return err
 	}
@@ -62,6 +67,11 @@ func (s *Service) savePersonal(personal config.Personal) error {
 }
 
 func (s *Service) saveTeam(team config.Team) error {
+	if s.machine != nil {
+		s.home.Team = team
+		s.machine.Skills = team.Skills
+		return nil
+	}
 	if err := config.WriteTeam(s.home.Root, team); err != nil {
 		return err
 	}

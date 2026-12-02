@@ -174,6 +174,13 @@ func dispatch(ctx context.Context, s streams, args []string, terminal bool) erro
 	if !found {
 		return apperr.New(apperr.Usage, "unknown command %q; see `%s help`", rest[0], brand.Name)
 	}
+	if op, args, ok := machineCommand(rest); ok {
+		_, err := findRoot(g)
+		var missing *config.NoRootError
+		if errors.As(err, &missing) {
+			return runMachine(ctx, s, g, op, args)
+		}
+	}
 	return run(ctx, s, g, rest[1:])
 }
 

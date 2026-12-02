@@ -131,11 +131,11 @@ func symlinkUnsupported(err error) bool {
 	return errors.Is(err, syscall.ENOTSUP) || errors.Is(err, syscall.EOPNOTSUPP) || errors.Is(err, syscall.EPERM)
 }
 
-// pruneLinks removes managed links in every agent's directory that keep
+// PruneLinks removes managed links in every agent's directory that keep
 // does not list ("<dir>/<name>"), and returns the removed ones. A directory
 // with a path problem is skipped. Only links this package manages are
 // removed; failures are returned per link name.
-func pruneLinks(root string, keep map[string]bool) ([]string, []*apperr.Error) {
+func PruneLinks(root string, keep map[string]bool, managed func(root, link, dest string) bool) ([]string, []*apperr.Error) {
 	dirs := make([]string, 0, len(entryDirs))
 	for _, dir := range entryDirs {
 		dirs = append(dirs, dir)
@@ -167,7 +167,7 @@ func pruneLinks(root string, keep map[string]bool) ([]string, []*apperr.Error) {
 				failed = append(failed, apperr.ForRepo(apperr.PathConflict, entry.Name(), "cannot read %s: %v", shown, err))
 				continue
 			}
-			if !isManaged(root, link, dest) {
+			if !managed(root, link, dest) {
 				continue
 			}
 			if err := os.Remove(link); err != nil {

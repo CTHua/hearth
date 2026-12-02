@@ -276,7 +276,7 @@ func (s *Service) addListed(ctx context.Context, u giturl.URL, p AddSkillParams)
 		result.Added = []string{subdir}
 		return s.addFound(entry, result)
 	}
-	cat, err := skill.Discover(s.home)
+	cat, err := s.catalog()
 	if err != nil {
 		return result, err
 	}
@@ -297,7 +297,7 @@ func (s *Service) addListed(ctx context.Context, u giturl.URL, p AddSkillParams)
 // addFound checks and writes an entry made from a listing; a name a team
 // or the built-in skill has asks for --name.
 func (s *Service) addFound(entry config.Skill, result AddSkillResult) (AddSkillResult, error) {
-	cat, err := skill.Discover(s.home)
+	cat, err := s.catalog()
 	if err != nil {
 		return result, err
 	}
@@ -355,7 +355,7 @@ func otherSource(cat skill.Catalog, name string) (skill.Item, bool) {
 // It looks past external entries, since the one being updated is itself
 // in the catalog.
 func (s *Service) sourceConflict(action string, name string) error {
-	cat, err := skill.Discover(s.home)
+	cat, err := s.catalog()
 	if err != nil {
 		return err
 	}
@@ -408,6 +408,9 @@ func (s *Service) RemoveSkill(name string) (RemoveSkillResult, error) {
 	team, _ := s.home.Team.WithoutSkill(entry.Name)
 	if err := s.saveTeam(team); err != nil {
 		return RemoveSkillResult{}, err
+	}
+	if s.machine != nil {
+		return RemoveSkillResult{Name: entry.Name}, nil
 	}
 	vendor := skill.VendorDir + pathSep + entry.Name
 	kept := exists(filepath.Join(s.home.Root, filepath.FromSlash(vendor)))
@@ -547,7 +550,7 @@ func (s *Service) UpdateSkill(ctx context.Context, name string, commit *string) 
 // valid member of that group. Built-in and invalid skills are refused, and
 // then nothing is written.
 func (s *Service) EnableSkills(names []string) ([]string, error) {
-	cat, err := skill.Discover(s.home)
+	cat, err := s.catalog()
 	if err != nil {
 		return nil, err
 	}
@@ -567,6 +570,9 @@ func (s *Service) EnableSkills(names []string) ([]string, error) {
 		case !found && len(members) > 0:
 			valid := 0
 			for _, member := range members {
+				if member.Invalid != "" && s.machine != nil {
+					refused = append(refused, fmt.Sprintf("%s (%s)", member.Name, member.Invalid))
+				}
 				if member.Invalid == "" {
 					valid++
 					choose(member.Name)
@@ -609,7 +615,7 @@ func (s *Service) DisableSkills(names []string) ([]string, error) {
 		}
 		// Only a name that is not chosen needs the catalog, so a stale
 		// choice can be removed even when the skills cannot be listed.
-		cat, err := skill.Discover(s.home)
+		cat, err := s.catalog()
 		if err != nil {
 			return nil, err
 		}
@@ -711,9 +717,55 @@ func (s *Service) skillTools(ctx context.Context) (*gitx.Git, skill.Catalog, err
 	if err != nil {
 		return nil, skill.Catalog{}, err
 	}
-	cat, err := skill.Discover(s.home)
+	cat, err := s.catalog()
 	if err != nil {
 		return nil, skill.Catalog{}, err
 	}
 	return git, cat, nil
+}
+
+// MachineSkills edits the in-memory external catalog. The caller saves it
+// together with project changes in a single config file replacement.
+func MachineSkills(m *config.Machine, p config.Project) *Service {
+	home := &config.Home{Personal: config.Personal{Skills: p.Skills}, Team: config.Team{Skills: m.Skills}}
+	return &Service{machine: m, home: home}
+}
+
+func (s *Service) catalog() (skill.Catalog, error) {
+	if s.machine != nil {
+		return skill.ExternalCatalog(s.machine.Skills), nil
+	}
+	return skill.Discover(s.home)
+}
+
+// RemoveProjectSkill also drops every reference to the removed names.
+// The caller persists the catalog and project edits together.
+func (s *Service) RemoveProjectSkill(name string) ([]string, error) {
+	entry, whole := s.home.Team.FindSkill(name)
+	result, err := s.RemoveSkill(name)
+	if err != nil {
+		return nil, err
+	}
+	names := []string{result.Name}
+	if whole && entry.IsGroup() {
+		names = memberNames(entry.Subdirs)
+	}
+	remaining := skill.ExternalCatalog(s.machine.Skills)
+	gone := func(n string) bool {
+		_, provided := remaining.Find(n)
+		return containsFold(names, n) && !provided
+	}
+	var affected []string
+	for i := range s.machine.Projects {
+		p := &s.machine.Projects[i]
+		before := len(p.Skills) + len(p.Pins)
+		p.Skills = slices.DeleteFunc(p.Skills, gone)
+		if whole {
+			delete(p.Pins, entry.Name)
+		}
+		if before != len(p.Skills)+len(p.Pins) {
+			affected = append(affected, p.Path)
+		}
+	}
+	return affected, nil
 }

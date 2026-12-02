@@ -141,3 +141,18 @@ func (u URL) DefaultName() string {
 	segments := strings.Split(u.Path, pathSeparator)
 	return strings.TrimSuffix(segments[len(segments)-1], gitSuffix)
 }
+
+// StoreKey parses a personal skill URL and returns its host and repository
+// path without the optional .git suffix. Removing the suffix must leave a
+// valid final path segment.
+func StoreKey(raw string) (string, error) {
+	u, err := Parse(raw)
+	if err != nil {
+		return "", err
+	}
+	switch u.DefaultName() {
+	case "", ".", "..":
+		return "", fmt.Errorf("invalid store path in %q", raw)
+	}
+	return u.Host + "/" + strings.TrimSuffix(u.Path, gitSuffix), nil
+}

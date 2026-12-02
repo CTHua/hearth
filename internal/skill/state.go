@@ -181,7 +181,7 @@ func externalState(ctx context.Context, g *gitx.Git, root string, item Item) (fi
 		return state, err
 	}
 	target := filepath.Join(root, filepath.FromSlash(VendorDir+pathSeparator+item.Skill.Name))
-	if e := verifySubdir(target, item.Name, item.Subdir, item.Skill.Commit); e != nil {
+	if e := VerifySubdir(target, item.Name, item.Subdir, item.Skill.Commit); e != nil {
 		return finding{state: SkillInvalid, detail: e.Message}, nil
 	}
 	return finding{state: OK}, nil
@@ -202,7 +202,7 @@ func checkoutState(ctx context.Context, g *gitx.Git, root string, s config.Skill
 	if err != nil || problem != "" {
 		return finding{state: PathConflict, detail: problem}, err
 	}
-	head, detached, err := headState(ctx, g, target)
+	head, detached, err := HeadState(ctx, g, target)
 	if err != nil {
 		return finding{}, err
 	}

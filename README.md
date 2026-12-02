@@ -131,6 +131,20 @@ hearth doctor                     # checks git, both config files, every checkou
 
 Run `hearth` with no arguments to do the same in the terminal UI.
 
+## Personal project skills
+
+Move any copy of the same skill out of `~/.claude/skills/` first so that disabling it in a project takes effect. Inside a Git worktree outside a Home Repo, run:
+
+```sh
+hearth skill add <url> --name demo --subdir skills/demo
+hearth skill enable demo
+hearth sync
+```
+
+The catalog, project choices and optional per-entry `[projects.pins]` overrides live in `$HEARTH_HOME/config.toml` (default `~/.hearth/config.toml`). Each enabled agent gets a link to the shared checkout. Use `skill list`, `skill update` and `skill remove` to manage the catalog even outside a Git repo. Use `skill disable demo` followed by `sync` to remove project links. Both `sync --force` and `skill sync --force` replace modified store checkouts, including their untracked files.
+
+Linked worktrees share project choices and Git’s exclude file. Sync each worktree separately. After disabling a skill and syncing one worktree, its old link appears in the other worktrees’ Git status until you sync them.
+
 ## How it works
 
 hearth reads two files from the Home Repo root. It finds the root by walking up from the current directory until it sees `hearth.toml`, so it also works inside `products/<name>/`. Use `-C <dir>` to start somewhere else.

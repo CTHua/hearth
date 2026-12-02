@@ -131,7 +131,7 @@ func Sync(ctx context.Context, g *gitx.Git, home *config.Home, cat Catalog, out 
 			t.result.Ready = append(t.result.Ready, item.Name)
 		}
 	}
-	removed, problems := pruneLinks(home.Root, keep)
+	removed, problems := PruneLinks(home.Root, keep, isManaged)
 	for _, shown := range removed {
 		fmt.Fprintf(out, "link %s: removed\n", shown)
 	}
@@ -178,7 +178,7 @@ func installAll(ctx context.Context, g *gitx.Git, home *config.Home, sel selecti
 				continue
 			}
 			target := filepath.Join(home.Root, filepath.FromSlash(VendorDir+pathSeparator+item.Skill.Name))
-			if e := verifySubdir(target, item.Name, item.Subdir, item.Skill.Commit); e != nil {
+			if e := VerifySubdir(target, item.Name, item.Subdir, item.Skill.Commit); e != nil {
 				t.fail(e)
 				continue
 			}
