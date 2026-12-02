@@ -134,6 +134,9 @@ func (s *Service) remoteURL(ctx context.Context, rawURL string) (*gitx.Git, stri
 	if err != nil {
 		return nil, "", "", err
 	}
+	if s.machine != nil {
+		return git, rawURL, "", nil
+	}
 	protocol, detected, err := s.ensureProtocol(ctx, git, []string{rawURL})
 	if err != nil {
 		return nil, "", "", err

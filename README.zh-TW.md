@@ -131,6 +131,20 @@ hearth doctor                     # 檢查 git、兩個設定檔、每個 checko
 
 不帶參數跑 `hearth`，可以在終端介面做同樣的事。
 
+## 個人專案的 skill
+
+先把同一個 skill 移出 `~/.claude/skills/`，專案開關才會生效。在 Home Repo 以外的 Git worktree 執行以下指令。
+
+```sh
+hearth skill add <url> --name demo --subdir skills/demo
+hearth skill enable demo
+hearth sync
+```
+
+清單、各專案開關與選填的 `[projects.pins]` 都在 `$HEARTH_HOME/config.toml`，預設為 `~/.hearth/config.toml`。啟用的 agent 會取得指向共用 checkout 的連結。在 Git repo 以外也能用 `skill list`、`skill update` 和 `skill remove` 管理清單。在專案執行 `skill disable demo` 再 `sync` 會移除連結。`sync --force` 和 `skill sync --force` 會重建被改過的 store checkout，連同裡面的未追蹤檔一起替換。
+
+同一個 repo 的 worktree 共用開關和 Git exclude 檔。關掉 skill 並在第一個 worktree 同步後，其他 worktree 的 Git status 會看見舊連結，直到在各自的 worktree 跑過 `sync`。
+
 ## 運作方式
 
 hearth 讀 Home Repo 根目錄的兩個檔案。它從目前目錄往上找 `hearth.toml` 決定根目錄，所以在 `products/<name>/` 裡也能跑；要從別處開始用 `-C <dir>`。

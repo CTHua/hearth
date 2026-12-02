@@ -50,7 +50,7 @@ func installExternal(ctx context.Context, g *gitx.Git, root string, s config.Ski
 	if errors.Is(err, fs.ErrNotExist) {
 		err := inTemp(root, s.Name, progress, func(temp string) error {
 			dest := filepath.Join(temp, checkoutDir)
-			if err := cloneAtPin(ctx, g, s, url, dest, progress); err != nil {
+			if err := CloneAtPin(ctx, g, s, url, dest, progress); err != nil {
 				return err
 			}
 			if err := os.Rename(dest, target); err != nil {
@@ -73,7 +73,7 @@ func installExternal(ctx context.Context, g *gitx.Git, root string, s config.Ski
 	if problem != "" {
 		return "", apperr.ForRepo(apperr.PathConflict, s.Name, "%s", problem)
 	}
-	head, detached, err := headState(ctx, g, target)
+	head, detached, err := HeadState(ctx, g, target)
 	if err != nil {
 		return "", err
 	}
@@ -114,7 +114,7 @@ func replaceExternal(ctx context.Context, g *gitx.Git, root string, s config.Ski
 	}
 	err = inTemp(root, s.Name, progress, func(temp string) error {
 		dest := filepath.Join(temp, checkoutDir)
-		if err := cloneAtPin(ctx, g, s, url, dest, progress); err != nil {
+		if err := CloneAtPin(ctx, g, s, url, dest, progress); err != nil {
 			return err
 		}
 		known, err := hasCommit(ctx, g, dest, head)
@@ -163,10 +163,10 @@ func inTemp(root string, name string, progress io.Writer, fn func(temp string) e
 	return err
 }
 
-// cloneAtPin clones url into dest without a checkout, then checks out the
+// CloneAtPin clones url into dest without a checkout, then checks out the
 // pin detached and confirms HEAD is exactly the pin. A single skill's
 // subdir must hold its SKILL.md, or the clone is not used.
-func cloneAtPin(ctx context.Context, g *gitx.Git, s config.Skill, url string, dest string, progress io.Writer) error {
+func CloneAtPin(ctx context.Context, g *gitx.Git, s config.Skill, url string, dest string, progress io.Writer) error {
 	cmd := g.Cmd(ctx, "", "-c", gitx.NoExtTransport, "clone", "--no-checkout", "--", url, dest)
 	cmd.Stdout = progress
 	cmd.Stderr = progress
@@ -189,7 +189,7 @@ func cloneAtPin(ctx context.Context, g *gitx.Git, s config.Skill, url string, de
 	if err != nil {
 		return err
 	}
-	head, detached, err := headState(ctx, g, dest)
+	head, detached, err := HeadState(ctx, g, dest)
 	if err != nil {
 		return err
 	}
@@ -202,18 +202,18 @@ func cloneAtPin(ctx context.Context, g *gitx.Git, s config.Skill, url string, de
 	return nil
 }
 
-// verifySingle is verifySubdir for an entry that is a single skill; a group
+// verifySingle is VerifySubdir for an entry that is a single skill; a group
 // passes, since its members are checked one by one.
 func verifySingle(checkoutPath string, s config.Skill) *apperr.Error {
 	if s.IsGroup() {
 		return nil
 	}
-	return verifySubdir(checkoutPath, s.Name, s.Subdir, s.Commit)
+	return VerifySubdir(checkoutPath, s.Name, s.Subdir, s.Commit)
 }
 
-// headState returns the commit HEAD points to, empty when there is none,
+// HeadState returns the commit HEAD points to, empty when there is none,
 // and whether HEAD is detached.
-func headState(ctx context.Context, g *gitx.Git, dir string) (string, bool, error) {
+func HeadState(ctx context.Context, g *gitx.Git, dir string) (string, bool, error) {
 	out, err := g.Run(ctx, "", "-C", dir, "rev-parse", "--verify", "--quiet", "HEAD")
 	var runErr *gitx.RunError
 	if err != nil && !errors.As(err, &runErr) {
@@ -242,10 +242,10 @@ func hasCommit(ctx context.Context, g *gitx.Git, dir string, commit string) (boo
 	return err == nil, err
 }
 
-// verifySubdir requires subdir/SKILL.md of the skill called name to be a
+// VerifySubdir requires subdir/SKILL.md of the skill called name to be a
 // regular file that, with every symlink resolved, stays inside the checkout
 // at commit.
-func verifySubdir(checkoutPath string, name string, subdir string, commit string) *apperr.Error {
+func VerifySubdir(checkoutPath string, name string, subdir string, commit string) *apperr.Error {
 	where := fmt.Sprintf("subdir %q at %s", subdir, commit)
 	rootReal, err := filepath.EvalSymlinks(checkoutPath)
 	if err != nil {

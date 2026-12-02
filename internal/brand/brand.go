@@ -4,7 +4,8 @@ package brand
 
 const (
 	// Name is the command name users type.
-	Name = "hearth"
+	Name    = "hearth"
+	HomeEnv = "HEARTH_HOME"
 
 	// TeamFile is the version-controlled repo list at the home-repo root.
 	TeamFile = "hearth.toml"
