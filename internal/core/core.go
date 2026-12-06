@@ -73,7 +73,8 @@ var _ Actions = (*Service)(nil)
 // Service runs actions on one loaded home repo. Each action that writes a
 // file also updates the loaded copy, so later actions see the change.
 type Service struct {
-	home *config.Home
+	machine *config.Machine
+	home    *config.Home
 }
 
 // New returns the actions for home, which must come from config.Load.

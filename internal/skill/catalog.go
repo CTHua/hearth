@@ -82,17 +82,7 @@ type Catalog struct {
 // whose name breaks the rules, or a name used by two sources, makes those
 // items invalid; it is not an error.
 func Discover(home *config.Home) (Catalog, error) {
-	var items []Item
-	for _, s := range home.Team.Skills {
-		if !s.IsGroup() {
-			items = append(items, Item{Name: s.Name, Source: External, Dir: externalDir(s, s.Subdir), Skill: s, Subdir: s.Subdir})
-			continue
-		}
-		for _, subdir := range s.Subdirs {
-			member := Item{Name: config.MemberName(subdir), Source: External, Dir: externalDir(s, subdir), Skill: s, Group: s.Name, Subdir: subdir}
-			items = append(items, member)
-		}
-	}
+	items := externalItems(home.Team.Skills)
 	team, err := teamItems(home.Root)
 	if err != nil {
 		return Catalog{}, err
@@ -216,3 +206,31 @@ func markConflicts(items []Item) {
 		}
 	}
 }
+
+// ExternalCatalog describes just the external entries of a personal project.
+func ExternalCatalog(entries []config.Skill) Catalog {
+	items := externalItems(entries)
+	markConflicts(items)
+	return Catalog{items: items}
+}
+
+func externalItems(entries []config.Skill) []Item {
+	var items []Item
+	for _, s := range entries {
+		if !s.IsGroup() {
+			items = append(items, Item{Name: s.Name, Source: External, Dir: externalDir(s, s.Subdir), Skill: s, Subdir: s.Subdir})
+			continue
+		}
+		for _, subdir := range s.Subdirs {
+			member := Item{Name: config.MemberName(subdir), Source: External, Dir: externalDir(s, subdir), Skill: s, Group: s.Name, Subdir: subdir}
+			items = append(items, member)
+		}
+	}
+	return items
+}
+
+// AgentDir returns the directory an agent reads for project skills.
+func AgentDir(agent string) string { return entryDirs[agent] }
+
+// AgentDirProblem reports an unsafe or non-directory agent skill path.
+func AgentDirProblem(root, agent string) string { return dirProblem(root, AgentDir(agent)) }
