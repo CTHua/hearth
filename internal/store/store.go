@@ -20,13 +20,21 @@ import (
 // Dir is the directory under the personal home that holds every checkout.
 const Dir = "skills"
 
-// Ensure reuses a verified checkout or installs a fresh clone at the pin.
-func Ensure(ctx context.Context, g *gitx.Git, home string, s config.Skill, force bool) (path string, resultErr error) {
-	key, err := giturl.StoreKey(s.URL)
+// RelPath returns the checkout path under the personal home for a validated pin.
+func RelPath(url, pin string) (string, error) {
+	key, err := giturl.StoreKey(url)
 	if err != nil {
 		return "", err
 	}
-	rel := filepath.Join(Dir, key+"@"+s.Commit)
+	return filepath.Join(Dir, key+"@"+pin), nil
+}
+
+// Ensure reuses a verified checkout or installs a fresh clone at the pin.
+func Ensure(ctx context.Context, g *gitx.Git, home string, s config.Skill, force bool) (path string, resultErr error) {
+	rel, err := RelPath(s.URL, s.Commit)
+	if err != nil {
+		return "", err
+	}
 	if problem := checkout.PathProblem(home, rel); problem != "" {
 		return "", errors.New(problem)
 	}
@@ -86,23 +94,28 @@ func Ensure(ctx context.Context, g *gitx.Git, home string, s config.Skill, force
 }
 
 func verify(ctx context.Context, g *gitx.Git, dir, pin string) error {
+	modified, err := modifiedCheckout(ctx, g, dir, pin)
+	if err == nil && modified {
+		return fmt.Errorf("modified checkout %s; use --force to replace it", dir)
+	}
+	return err
+}
+
+func modifiedCheckout(ctx context.Context, g *gitx.Git, dir, pin string) (bool, error) {
 	problem, err := checkout.RootProblem(ctx, g, dir, dir)
 	if err != nil {
-		return err
+		return false, err
 	}
 	if problem != "" {
-		return errors.New(problem)
+		return false, errors.New(problem)
 	}
 	head, detached, err := skill.HeadState(ctx, g, dir)
 	if err != nil {
-		return err
+		return false, err
 	}
-	status, err := g.Run(ctx, dir, "status", "--porcelain", "--untracked-files=no", "--ignore-submodules=untracked")
+	status, err := g.Run(ctx, dir, "--no-optional-locks", "status", "--porcelain", "--untracked-files=no", "--ignore-submodules=untracked")
 	if err != nil {
-		return err
+		return false, err
 	}
-	if head != pin || !detached || status != "" {
-		return fmt.Errorf("modified checkout %s; use --force to replace it", dir)
-	}
-	return nil
+	return head != pin || !detached || status != "", nil
 }

@@ -7,6 +7,10 @@ const (
 	Name    = "hearth"
 	HomeEnv = "HEARTH_HOME"
 
+	// Usage for the mode-independent personal management commands.
+	ProjectUsage = "usage: hearth project list | hearth project remove [path]"
+	StoreUsage   = "usage: hearth store list | hearth store prune [--dry-run]"
+
 	// TeamFile is the version-controlled repo list at the home-repo root.
 	TeamFile = "hearth.toml"
 	// LocalFile is the personal, gitignored settings file next to TeamFile.

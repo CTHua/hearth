@@ -162,6 +162,8 @@ func dispatch(ctx context.Context, s streams, args []string, terminal bool) erro
 		"clone":    runClone,
 		"repo":     runRepo,
 		"skill":    runSkill,
+		"project":  runProject,
+		"store":    runStore,
 		"mcp":      runMCP,
 		"subagent": runSubagent,
 		"sync":     runSync,
