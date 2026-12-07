@@ -27,65 +27,30 @@ const (
 	sectionSubagents
 )
 
-// skillLine is one row of Mine's skill section: the title row of a group,
-// or one skill, which may be a member of the group above it.
-type skillLine struct {
-	// group is set on a title row.
-	group string
-	// members are the indexes in snap.skills of a group's skills.
-	members []int
-	// skill is the index in snap.skills of a skill row; -1 on a title row.
-	skill int
-}
-
-// skillLines puts a title row before the members of each group; the rows
-// of one group are next to each other in catalog order.
+// skillLines are Mine's skill rows, with a title row before each group;
+// their indexes are in snap.skills.
 func (m *Model) skillLines() []skillLine {
-	var lines []skillLine
-	// title is the index in lines of the current group's title row.
-	title := -1
-	for i, row := range m.snap.skills {
-		switch {
-		case row.Group == "":
-			title = -1
-		case title < 0 || lines[title].group != row.Group:
-			lines = append(lines, skillLine{group: row.Group, skill: -1})
-			title = len(lines) - 1
-		}
-		if title >= 0 {
-			lines[title].members = append(lines[title].members, i)
-		}
-		lines = append(lines, skillLine{skill: i})
+	groups := make([]string, 0, len(m.snap.skills))
+	for _, row := range m.snap.skills {
+		groups = append(groups, row.Group)
 	}
-	return lines
+	return groupLines(groups)
 }
 
-// groupCounts are how many members of a title row's group are enabled, and
-// how many it has.
-func (m *Model) groupCounts(line skillLine) (int, int) {
-	on := 0
+// groupMembers are the skills of a title row's group.
+func (m *Model) groupMembers(line skillLine) []member {
+	members := make([]member, 0, len(line.members))
 	for _, i := range line.members {
-		if m.snap.skills[i].Enabled {
-			on++
-		}
+		row := m.snap.skills[i]
+		members = append(members, member{name: row.Name, enabled: row.Enabled, invalid: row.Invalid != ""})
 	}
-	return on, len(line.members)
+	return members
 }
 
 // toggleGroup turns on every member of the group that is off and can be
 // chosen; when none is left to turn on, it turns every enabled member off.
 func (m *Model) toggleGroup(line skillLine) {
-	var off []string
-	var on []string
-	for _, i := range line.members {
-		row := m.snap.skills[i]
-		switch {
-		case row.Enabled:
-			on = append(on, row.Name)
-		case row.Invalid == "":
-			off = append(off, row.Name)
-		}
-	}
+	off, on := groupChange(m.groupMembers(line))
 	if len(off) > 0 {
 		added, err := m.actions.EnableSkills(off)
 		m.finishChoice(onSuccess([]string{fmt.Sprintf("enabled: %s (saved to %s)", core.LabelList(added), brand.LocalFile)}, err), err)

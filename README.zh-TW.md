@@ -203,6 +203,15 @@ agent 請從 Home Repo 根目錄啟動。Claude Code 從 `products/<name>/` 啟�
 
 新增 MCP server 的表單只收 command、URL 和環境變數名稱；bearer token 和 header 變數用 `hearth mcp add` 設。
 
+### 個人專案的介面
+
+在個人專案（Home Repo 以外的 Git worktree）裡，在終端機不帶參數跑 `hearth`，或跑 `hearth ui`，會開一個只有一個畫面的介面，改的是 `$HEARTH_HOME/config.toml`。清單裡每個 skill 一列，有開關、群組、commit（`(project pin)` 表示用 `[projects.pins]` 覆寫的版本），以及在目前 worktree 的狀態。標題列出專案、目前的 worktree（linked worktree 才列）、agent 和已開的數量。清單是空的時候，畫面會提示用 `hearth skill add <url>` 加 skill。
+
+- `space` 開或關這個專案的 skill，馬上存檔，效果和 `hearth skill enable`、`disable` 相同；在群組的標題列按會切整組。無效且沒開的 skill 不能開。
+- `s` 同步目前的 worktree，效果和 `hearth sync` 相同（不帶 `--force`）。失敗時每個 skill 的原因留在那一列，直到下一次同步，或切換開關而重新讀取狀態。
+- 切過開關、之後還沒成功同步就按 `q`，介面關掉後會在終端機跑一次 `hearth sync`，輸出和 exit code 都跟直接跑相同。`ctrl+c` 會取消執行中的同步並留在畫面；沒有東西在跑時，`ctrl+c` 直接離開，不會同步。
+- `?` 列出按鍵，`y` 複製選到那列的訊息或名稱，`m` 關掉滑鼠，點一列會把游標移過去。
+
 ## 指令
 
 | 類別 | 指令 |

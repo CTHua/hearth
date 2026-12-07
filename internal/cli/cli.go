@@ -20,8 +20,8 @@ const usageText = `usage: %[1]s [-C <dir>] [<command> [<args>]]
 
 Manage a home repo: the team's list of product repos and skills in %[2]s,
 the product checkouts under products/, and the skills each person chooses.
-With no command, in a terminal inside a home repo, the terminal UI opens;
-otherwise this help is printed.
+With no command, the terminal UI opens in a terminal inside a home repo
+or a personal project. Otherwise this help is printed.
 
 commands:
   ui                         open the terminal UI; stdin and stdout must be
@@ -151,7 +151,10 @@ func dispatch(ctx context.Context, s streams, args []string, terminal bool) erro
 		return nil
 	}
 	g := globals{dir: *dir, terminal: terminal}
-	rest := fs.Args()
+	return runCommand(ctx, s, g, fs.Args())
+}
+
+func runCommand(ctx context.Context, s streams, g globals, rest []string) error {
 	if len(rest) == 0 {
 		return runDefault(ctx, s, g)
 	}

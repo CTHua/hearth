@@ -19,6 +19,8 @@ type Machine struct {
 	Agents   []string  `toml:"agents"`
 	Skills   []Skill   `toml:"skills"`
 	Projects []Project `toml:"projects"`
+	// AgentsSet distinguishes explicit agents from the defaults supplied on load.
+	AgentsSet bool `toml:"-"`
 }
 
 // Project records a main checkout's enabled skill names and entry pins.
@@ -61,7 +63,8 @@ func LoadMachine(file string) (Machine, error) {
 	if keys := md.Undecoded(); len(keys) > 0 {
 		return m, fmt.Errorf("unknown key %s", keys[0])
 	}
-	if !md.IsDefined("agents") {
+	m.AgentsSet = md.IsDefined("agents")
+	if !m.AgentsSet {
 		m.Agents = Agents()
 	}
 	if err := bothSubdirs(md); err != nil {
@@ -151,6 +154,16 @@ func (m Machine) validate() error {
 		}
 	}
 	return nil
+}
+
+// Project returns the registered selection, or a new empty selection for key.
+func (m Machine) Project(key string) Project {
+	for _, p := range m.Projects {
+		if p.Path == key {
+			return p
+		}
+	}
+	return Project{Path: key}
 }
 
 // Save validates the entire catalog before replacing the personal file.

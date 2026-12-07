@@ -28,3 +28,11 @@ func StubUIQuit(t *testing.T, syncOnQuit bool) *[]string {
 	t.Cleanup(func() { openUI = saved })
 	return &roots
 }
+
+// StubProjectUI replaces the personal project UI until the test ends.
+func StubProjectUI(t *testing.T, run func(context.Context, core.ProjectActions) (bool, error)) {
+	t.Helper()
+	saved := openProjectUI
+	openProjectUI = run
+	t.Cleanup(func() { openProjectUI = saved })
+}

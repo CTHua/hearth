@@ -15,11 +15,26 @@ import (
 	"github.com/CTHua/hearth/internal/store"
 )
 
+// ProjectSyncResult keeps failures for individual skill rows and for the worktree as a whole.
+type ProjectSyncResult struct {
+	SkillErrors   map[string]error
+	GeneralErrors []error
+}
+
+func projectFailure(err error) (ProjectSyncResult, error) {
+	return ProjectSyncResult{GeneralErrors: []error{err}}, err
+}
+
 // SyncProject reconciles one worktree against the shared project selection.
-func SyncProject(ctx context.Context, g *gitx.Git, wt gitx.Worktree, home string, m config.Machine, p config.Project, force bool) error {
+func SyncProject(ctx context.Context, g *gitx.Git, wt gitx.Worktree,
+	home string, m config.Machine, p config.Project, force bool,
+) (ProjectSyncResult, error) {
+	if err := ctx.Err(); err != nil {
+		return projectFailure(err)
+	}
 	for _, agent := range config.Agents() {
 		if msg := skill.AgentDirProblem(wt.Root, agent); msg != "" {
-			return errors.New(msg)
+			return projectFailure(errors.New(msg))
 		}
 	}
 	wanted := map[string]bool{}
@@ -34,9 +49,19 @@ func SyncProject(ctx context.Context, g *gitx.Git, wt gitx.Worktree, home string
 		}
 	}
 	if err := writeExclude(wt.Exclude, paths); err != nil {
-		return err
+		return projectFailure(err)
 	}
+	result := ProjectSyncResult{SkillErrors: make(map[string]error)}
+	// Keep the CLI transcript in attempt order, including cleanup failures.
 	var failures []error
+	record := func(name string, err error) {
+		failures = append(failures, err)
+		if name == "" {
+			result.GeneralErrors = append(result.GeneralErrors, err)
+		} else {
+			result.SkillErrors[name] = errors.Join(result.SkillErrors[name], err)
+		}
+	}
 	root := filepath.Join(home, store.Dir)
 	type installed struct {
 		dir string
@@ -48,9 +73,14 @@ func SyncProject(ctx context.Context, g *gitx.Git, wt gitx.Worktree, home string
 		if len(m.Agents) == 0 {
 			break
 		}
+		// A cancelled sync stops before touching another link.
+		if err := ctx.Err(); err != nil {
+			record("", err)
+			return result, errors.Join(failures...)
+		}
 		item, ok := cat.Find(name)
 		if !ok || item.Invalid != "" {
-			failures = append(failures, fmt.Errorf("invalid skill %s: %s", name, item.Invalid))
+			record(name, fmt.Errorf("invalid skill %s: %s", name, item.Invalid))
 			continue
 		}
 		entry := item.Skill
@@ -69,18 +99,26 @@ func SyncProject(ctx context.Context, g *gitx.Git, wt gitx.Worktree, home string
 			}
 		}
 		if err != nil {
-			failures = append(failures, fmt.Errorf("%s: %w", name, err))
+			record(name, fmt.Errorf("%s: %w", name, err))
 			continue
 		}
-		if err := linkProjectSkill(root, wt.Root, m.Agents, name, filepath.Join(dest, item.Subdir)); err != nil {
-			failures = append(failures, err)
+		if err := ctx.Err(); err != nil {
+			record("", err)
+			return result, errors.Join(failures...)
 		}
+		if err := linkProjectSkill(root, wt.Root, m.Agents, name, filepath.Join(dest, item.Subdir)); err != nil {
+			record(name, err)
+		}
+	}
+	if err := ctx.Err(); err != nil {
+		record("", err)
+		return result, errors.Join(failures...)
 	}
 	_, issues := skill.PruneLinks(wt.Root, wanted, func(_, link, _ string) bool { return managedLink(root, link) })
 	for _, issue := range issues {
-		failures = append(failures, issue)
+		record(issue.Name, issue)
 	}
-	return errors.Join(failures...)
+	return result, errors.Join(failures...)
 }
 
 // managedLink reports whether path is a symlink into the store at root. A
@@ -91,25 +129,31 @@ func managedLink(root, path string) bool {
 	if err != nil {
 		return false
 	}
+	_, managed := managedTarget(root, path, target)
+	return managed
+}
+
+// managedTarget resolves the link for both status and sync, including a missing checkout.
+func managedTarget(root, path, target string) (string, bool) {
 	// A target with ".." may leave the store through a symlink before the
 	// ".." applies, and cleaning the path would hide that. Links made here
 	// never contain one.
 	if slices.Contains(strings.Split(filepath.ToSlash(target), "/"), "..") {
-		return false
+		return "", false
 	}
 	if !filepath.IsAbs(target) {
 		target = filepath.Join(filepath.Dir(path), target)
 	}
 	target, known := resolveExisting(target)
 	if !known {
-		return false
+		return "", false
 	}
 	root, known = resolveExisting(root)
 	if !known {
-		return false
+		return "", false
 	}
 	rel, err := filepath.Rel(root, target)
-	return err == nil && rel != "." && filepath.IsLocal(rel)
+	return target, err == nil && rel != "." && filepath.IsLocal(rel)
 }
 
 // resolveExisting resolves the symlinks of the longest existing prefix of
