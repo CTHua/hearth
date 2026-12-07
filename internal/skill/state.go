@@ -36,7 +36,7 @@ const (
 
 // severity orders states from the worst; a skill with several findings,
 // such as one link per agent, shows the worst.
-var severity = []State{PathConflict, LinkConflict, SkillInvalid, PinMismatch, LinkStale, NotInstalled, LinkMissing, Unknown, OK}
+var severity = []State{PathConflict, LinkConflict, SkillInvalid, PinMismatch, LinkStale, NotInstalled, LinkMissing, Unknown, OK, Disabled}
 
 // warnings are states that need attention but are not failures.
 var warnings = []State{NotInstalled, LinkMissing, Unknown}
@@ -70,8 +70,13 @@ type finding struct {
 	detail string
 }
 
+// WorseThan reports whether s takes precedence over another inspection finding.
+func (s State) WorseThan(other State) bool {
+	return slices.Index(severity, s) < slices.Index(severity, other)
+}
+
 func worse(a finding, b finding) finding {
-	if slices.Index(severity, b.state) < slices.Index(severity, a.state) {
+	if b.state.WorseThan(a.state) {
 		return b
 	}
 	return a

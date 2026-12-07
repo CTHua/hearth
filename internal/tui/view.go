@@ -167,14 +167,19 @@ func (m *Model) screen() []string {
 }
 
 func (m *Model) tooSmall() string {
+	return tooSmall(m.width, m.height)
+}
+
+// tooSmall is the hint shown instead of a screen below minWidth×minHeight.
+func tooSmall(termWidth int, termHeight int) string {
 	lines := []string{
 		bold.Render(fmt.Sprintf("%s needs at least %d×%d", brand.Name, minWidth, minHeight)),
 		"",
-		muted.Render("this terminal is ") + warnText.Render(fmt.Sprintf("%d×%d", m.width, m.height)),
+		muted.Render("this terminal is ") + warnText.Render(fmt.Sprintf("%d×%d", termWidth, termHeight)),
 		muted.Render("make the window larger, or ") + accentBold.Render(keys.Quit.Help().Key) + muted.Render(" to quit"),
 	}
-	width := max(1, m.width)
-	height := max(1, m.height)
+	width := max(1, termWidth)
+	height := max(1, termHeight)
 	placed := strings.Split(lipgloss.Place(width, height, lipgloss.Center, lipgloss.Center, strings.Join(lines, lineSeparator)), lineSeparator)
 	placed = placed[:min(len(placed), height)]
 	clip := lipgloss.NewStyle().MaxWidth(width)
@@ -187,13 +192,21 @@ func (m *Model) tooSmall() string {
 // overlay centers box over the screen, whose colors are dropped and which
 // is drawn dim.
 func (m *Model) overlay(lines []string, box string) string {
+	screen, place := overlay(lines, box, m.width, m.height)
+	m.layout.box = place
+	return screen
+}
+
+// overlay draws box centered over lines on a width×height screen, and
+// returns where the box landed.
+func overlay(lines []string, box string, width int, height int) (string, area) {
 	background := dim.Render(plain(strings.Join(lines, lineSeparator)))
-	x := max(0, (m.width-lipgloss.Width(box))/2)
-	y := max(0, (m.height-lipgloss.Height(box))/2)
-	m.layout.box = area{x: x, y: y, width: lipgloss.Width(box), height: lipgloss.Height(box)}
-	canvas := lipgloss.NewCanvas(m.width, m.height)
+	x := max(0, (width-lipgloss.Width(box))/2)
+	y := max(0, (height-lipgloss.Height(box))/2)
+	place := area{x: x, y: y, width: lipgloss.Width(box), height: lipgloss.Height(box)}
+	canvas := lipgloss.NewCanvas(width, height)
 	canvas.Compose(lipgloss.NewCompositor(lipgloss.NewLayer(background), lipgloss.NewLayer(box).X(x).Y(y).Z(1)))
-	return canvas.Render()
+	return canvas.Render(), place
 }
 
 // tabBar is the tab names with the team group marked, the file the tab
@@ -283,18 +296,23 @@ func (m *Model) footer() ([]string, []zone) {
 	case len(m.messages) == 1:
 		toast = m.messageLine(m.messages[0])
 	case len(m.messages) > 1:
-		messages := m.messages
-		area := min(maxMessages, m.height/messageShare)
-		if len(messages) > area {
-			messages = messages[len(messages)-area:]
-		}
-		for _, message := range messages {
+		for _, message := range lastMessages(m.messages, m.height) {
 			lines = append(lines, gutter+m.messageLine(message))
 		}
 	}
 	rule := gutter + dim.Render(strings.Repeat(ruleLine, max(0, m.width-2*len(gutter))))
 	help, zones := m.helpLine()
 	return append(lines, rule, gutter+toast, help), zones
+}
+
+// lastMessages are the messages the message area of a screen height lines
+// tall keeps: the last ones.
+func lastMessages(messages []string, height int) []string {
+	room := min(maxMessages, height/messageShare)
+	if len(messages) > room {
+		return messages[len(messages)-room:]
+	}
+	return messages
 }
 
 // helpLine is the tab's keys on the left and the common keys on the right;
@@ -619,11 +637,8 @@ func (m *Model) skillCells() [][]cell {
 	var cells [][]cell
 	for _, line := range m.skillLines() {
 		if line.skill < 0 {
-			on, total := m.groupCounts(line)
-			check := box(on == total)
-			if on > 0 && on < total {
-				check = cell{partialBox, colorWarn}
-			}
+			on, total := groupCounts(m.groupMembers(line))
+			check := groupBox(on, total)
 			title := fmt.Sprintf(groupTitle, line.group, on, total)
 			cells = append(cells, []cell{check, {title, nil}, {string(skill.External), colorMuted}, {"", nil}, {"", nil}})
 			continue
@@ -826,8 +841,13 @@ func (m *Model) formBox() string {
 
 // keysBox is the key sheet ? opens.
 func (m *Model) keysBox() string {
-	columns := make([]string, 0, len(keySheet))
-	for _, bindings := range keySheet {
+	return keysBox(keySheet)
+}
+
+// keysBox draws a key sheet, one column per list of bindings.
+func keysBox(sheet [][]key.Binding) string {
+	columns := make([]string, 0, len(sheet))
+	for _, bindings := range sheet {
 		var lines []string
 		for _, binding := range bindings {
 			help := binding.Help()

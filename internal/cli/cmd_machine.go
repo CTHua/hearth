@@ -102,15 +102,19 @@ func runMachine(ctx context.Context, s streams, g globals, op string, args []str
 			}
 		}
 	}
+	switch op {
+	case "enable", "disable":
+		return runProjectAction(ctx, s, git, wt, op, pos, false)
+	case "sync":
+		if !all {
+			return runProjectAction(ctx, s, git, wt, op, nil, force)
+		}
+	}
 	file, m, err := loadMachine()
 	if err != nil {
 		return err
 	}
-	idx := slices.IndexFunc(m.Projects, func(p config.Project) bool { return p.Path == wt.Key })
-	p := config.Project{Path: wt.Key}
-	if idx >= 0 {
-		p = m.Projects[idx]
-	}
+	p := m.Project(wt.Key)
 	service := core.MachineSkills(&m, p)
 	given := setFlags(fs)
 	pin := givenValue(given, flagCommit, &commit)
@@ -123,7 +127,7 @@ func runMachine(ctx context.Context, s streams, g globals, op string, args []str
 			URL: pos[0], Commit: pin, Name: givenValue(given, flagName, &name), Subdirs: subdirs,
 		})
 		if err != nil {
-			return machineError(err, file)
+			return core.MachineError(err, file)
 		}
 		for _, line := range result.Lines() {
 			fmt.Fprintln(s.out, line)
@@ -132,7 +136,7 @@ func runMachine(ctx context.Context, s streams, g globals, op string, args []str
 	case "update":
 		result, err := service.UpdateSkill(ctx, pos[0], pin)
 		if err != nil {
-			return machineError(err, file)
+			return core.MachineError(err, file)
 		}
 		if result.Unchanged {
 			fmt.Fprintf(s.out, "skill %s is already pinned at %s; %s is unchanged\n", result.Name, result.To, file)
@@ -151,47 +155,57 @@ func runMachine(ctx context.Context, s streams, g globals, op string, args []str
 	case "remove":
 		affected, err := service.RemoveProjectSkill(pos[0])
 		if err != nil {
-			return machineError(err, file)
+			return core.MachineError(err, file)
 		}
 		fmt.Fprintf(s.out, "removed skill %s\n", pos[0])
 		for _, path := range affected {
 			fmt.Fprintf(s.out, "no longer enabled in %s; run `%s sync` there to remove its links\n", path, brand.Name)
 		}
-	case "enable", "disable":
-		var changed []string
-		if op == "enable" {
-			changed, err = service.EnableSkills(pos)
-		} else {
-			changed, err = service.DisableSkills(pos)
-		}
-		if err != nil {
-			return machineError(err, file)
-		}
-		fmt.Fprintf(s.out, "%sd for %s: %s; run `%s sync`\n", op, wt.Key, strings.Join(changed, listSep), brand.Name)
-		p.Skills = service.Home().Personal.Skills
-		if idx < 0 {
-			m.Projects = append(m.Projects, p)
-		} else {
-			m.Projects[idx] = p
-		}
 	case "list":
 		return printMachineSkills(s, m, p)
 	case "sync":
-		if all {
-			return core.SyncAllProjects(ctx, git, filepath.Dir(file), m, force, s.output())
-		}
-		if err := core.SyncProject(ctx, git, wt, filepath.Dir(file), m, p, force); err != nil {
-			fmt.Fprintln(s.err, err)
-			return apperr.Exit(apperr.ExitFailed)
-		}
-		fmt.Fprintf(s.out, "synced %s: %d skill(s) for %s\n", wt.Root, len(p.Skills), agentsLabel(m.Agents))
-		return nil
+		return core.SyncAllProjects(ctx, git, filepath.Dir(file), m, force, s.output())
 	}
 	if err := m.Save(file); err != nil {
 		return err
 	}
 	fmt.Fprintf(s.out, "saved to %s\n", file)
 	return nil
+}
+
+// runProjectAction runs the same selection or worktree sync used by the project UI.
+func runProjectAction(ctx context.Context, s streams, git *gitx.Git, wt gitx.Worktree,
+	op string, names []string, force bool,
+) error {
+	file, err := config.MachineFile()
+	if err != nil {
+		return err
+	}
+	actions, err := core.NewProject(git, wt, file)
+	if err != nil {
+		return err
+	}
+	if op == "sync" {
+		_, err := actions.SyncWithForce(ctx, force, s.output())
+		return err
+	}
+	var changed []string
+	if op == "enable" {
+		changed, err = actions.EnableSkills(names)
+	} else {
+		changed, err = actions.DisableSkills(names)
+	}
+	if changed != nil {
+		_, writeErr := fmt.Fprintf(s.out, "%sd for %s: %s; run `%s sync`\n", op, wt.Key, strings.Join(changed, listSep), brand.Name)
+		if writeErr != nil {
+			return errors.Join(err, writeErr)
+		}
+	}
+	if err != nil {
+		return err
+	}
+	_, err = fmt.Fprintf(s.out, "saved to %s\n", file)
+	return err
 }
 
 // printMachineSkills lists the personal catalog and the current project's
@@ -227,14 +241,4 @@ func loadMachine() (string, config.Machine, error) {
 		return "", m, fmt.Errorf("%s: %w", file, err)
 	}
 	return file, m, nil
-}
-
-func machineError(err error, file string) error {
-	var issue *apperr.Error
-	if errors.As(err, &issue) {
-		copy := *issue
-		copy.Message = strings.NewReplacer(brand.TeamFile, file, brand.LocalFile, file).Replace(issue.Message)
-		return &copy
-	}
-	return err
 }

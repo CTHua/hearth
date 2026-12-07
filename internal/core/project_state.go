@@ -1,0 +1,159 @@
+package core
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+
+	"github.com/CTHua/hearth/internal/checkout"
+	"github.com/CTHua/hearth/internal/config"
+	"github.com/CTHua/hearth/internal/skill"
+	"github.com/CTHua/hearth/internal/store"
+)
+
+// ProjectSkillRow describes one catalog member at its effective project pin.
+type ProjectSkillRow struct {
+	Name       string
+	Group      string
+	Commit     string
+	ProjectPin bool
+	Enabled    bool
+	State      skill.State
+	Detail     string
+	// Invalid explains why the catalog refuses to enable this name.
+	Invalid string
+}
+
+// ListSkills inspects links and store paths in catalog order without starting git.
+func (s *ProjectService) ListSkills(ctx context.Context) ([]ProjectSkillRow, error) {
+	m, err := s.load()
+	if err != nil {
+		return nil, err
+	}
+	p := m.Project(s.wt.Key)
+	home := filepath.Dir(s.file)
+	storeRoot := filepath.Join(home, store.Dir)
+	chosen := make(map[string]bool, len(p.Skills))
+	for _, name := range p.Skills {
+		chosen[name] = true
+	}
+	var rows []ProjectSkillRow
+	for _, item := range skill.ExternalCatalog(m.Skills).Items() {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		row := ProjectSkillRow{
+			Name: item.Name, Group: item.Group, Invalid: item.Invalid,
+			Commit: item.Skill.Commit, Enabled: chosen[item.Name], State: skill.OK,
+		}
+		if commit, ok := p.Pins[item.Skill.Name]; ok {
+			row.Commit, row.ProjectPin = commit, true
+		}
+		if !row.Enabled {
+			row.State = skill.Disabled
+		}
+		if row.Invalid != "" {
+			row.note(skill.SkillInvalid, row.Invalid)
+		}
+		rel, err := store.RelPath(item.Skill.URL, row.Commit)
+		if err != nil {
+			return nil, err
+		}
+		path := filepath.Join(home, rel)
+		if row.Enabled && len(m.Agents) > 0 {
+			row.inspectCheckout(home, rel, item)
+		}
+		target := filepath.Join(path, item.Subdir)
+		for _, agent := range config.Agents() {
+			row.inspectLink(s.wt.Root, storeRoot, target, agent, slices.Contains(m.Agents, agent))
+		}
+		rows = append(rows, row)
+	}
+	return rows, nil
+}
+
+func (r *ProjectSkillRow) note(state skill.State, detail string) {
+	if projectWorse(state, r.State) {
+		r.State = state
+		r.Detail = detail
+	}
+}
+
+// projectWorse is the shared severity order with one change for personal
+// projects: an invalid skill outranks a link conflict. Invalid is the cause
+// that keeps the skill off even after the conflicting file is moved away.
+func projectWorse(state, current skill.State) bool {
+	if state == skill.SkillInvalid || current == skill.SkillInvalid {
+		return state == skill.SkillInvalid && current != skill.SkillInvalid
+	}
+	return state.WorseThan(current)
+}
+
+func (r *ProjectSkillRow) inspectCheckout(home, rel string, item skill.Item) {
+	if issue := checkout.PathProblem(home, rel); issue != "" {
+		r.note(skill.SkillInvalid, issue)
+		return
+	}
+	path := filepath.Join(home, rel)
+	info, err := os.Stat(path)
+	switch {
+	case os.IsNotExist(err):
+		r.note(skill.NotInstalled, fmt.Sprintf("checkout %s is missing", path))
+	case err != nil:
+		r.note(skill.SkillInvalid, err.Error())
+	case !info.IsDir():
+		r.note(skill.SkillInvalid, fmt.Sprintf("%s is not a directory", path))
+	default:
+		if issue := skill.VerifySubdir(path, item.Name, item.Subdir, r.Commit); issue != nil {
+			r.note(skill.SkillInvalid, issue.Message)
+		}
+	}
+}
+
+func (r *ProjectSkillRow) inspectLink(worktree, storeRoot, expected, agent string, selected bool) {
+	if issue := skill.AgentDirProblem(worktree, agent); issue != "" {
+		if selected {
+			r.note(skill.LinkConflict, issue)
+		}
+		return
+	}
+	path := filepath.Join(worktree, skill.AgentDir(agent), r.Name)
+	info, err := os.Lstat(path)
+	if os.IsNotExist(err) {
+		if selected && r.Enabled {
+			r.note(skill.LinkMissing, fmt.Sprintf("%s is missing", path))
+		}
+		return
+	}
+	if err != nil {
+		r.note(skill.LinkConflict, err.Error())
+		return
+	}
+	if info.Mode()&os.ModeSymlink == 0 {
+		if selected {
+			r.note(skill.LinkConflict, fmt.Sprintf("unmanaged path %s", path))
+		}
+		return
+	}
+	dest, err := os.Readlink(path)
+	if err != nil {
+		r.note(skill.LinkConflict, err.Error())
+		return
+	}
+	target, managed := managedTarget(storeRoot, path, dest)
+	if !managed {
+		if selected {
+			r.note(skill.LinkConflict, fmt.Sprintf("%s points to an unmanaged target: %s", path, dest))
+		}
+		return
+	}
+	if !selected || !r.Enabled {
+		r.note(skill.LinkStale, fmt.Sprintf("%s still points to %s", path, dest))
+		return
+	}
+	if want, ok := resolveExisting(expected); !ok || target != want {
+		r.note(skill.LinkStale, fmt.Sprintf("%s points to %s, expected %s", path, dest, expected))
+	}
+}

@@ -28,6 +28,9 @@ const (
 	GitignoreBegin = "# hearth:begin"
 	GitignoreEnd   = "# hearth:end"
 
+	// ProjectEmptyHint is the personal project screen with no skills to list.
+	ProjectEmptyHint = "no skills yet; add one with `hearth skill add <url>`, then come back here"
+
 	// TeamFileChangedHint is printed after any command that rewrites TeamFile.
 	TeamFileChangedHint = "hearth.toml is the team file: commit it and open a PR."
 

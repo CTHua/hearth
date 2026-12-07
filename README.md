@@ -205,6 +205,15 @@ Start your agent from the Home Repo root. Claude Code started inside `products/<
 
 The add form for MCP servers takes a command, URL, and environment variable names. Set bearer tokens and header variables with `hearth mcp add`.
 
+### Personal project UI
+
+In a personal project (a Git worktree outside a Home Repo), `hearth` in a terminal with no arguments, or `hearth ui`, opens a one-screen UI over `$HEARTH_HOME/config.toml`. Each catalog skill is a row with its switch, group, commit (`(project pin)` marks a `[projects.pins]` override), and its status in the current worktree. The header shows the project, the current worktree when it is a linked one, the agents, and how many skills are on. An empty catalog shows how to add one with `hearth skill add <url>`.
+
+- `space` turns the skill on or off for this project and saves it at once, like `hearth skill enable` or `disable`; on a group's title row it switches the whole group. An invalid skill that is off cannot be turned on.
+- `s` syncs the current worktree, like `hearth sync` (without `--force`). When it fails, each skill's reason stays on its row until the next sync, or until turning a skill on or off reads the status again.
+- `q` after turning a skill on or off, with no successful sync since, closes the UI and runs `hearth sync` in the terminal, with the same output and exit code. `ctrl+c` cancels a running sync and stays; with nothing running it closes the UI without syncing.
+- `?` lists the keys, `y` copies the selected row's message or name, `m` turns the mouse off, and a click on a row selects it.
+
 ## Commands
 
 | Group | Commands |

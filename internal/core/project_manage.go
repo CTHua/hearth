@@ -35,16 +35,21 @@ func SetProjectPin(m *config.Machine, p config.Project, name string, commit *str
 		}
 		p.Pins[entry.Name] = *commit
 	}
+	updateProject(m, p, commit != nil)
+	return nil
+}
+
+// updateProject keeps a project's position. Only a first choice or pin registers it.
+func updateProject(m *config.Machine, p config.Project, register bool) {
 	for i := range m.Projects {
 		if m.Projects[i].Path == p.Path {
 			m.Projects[i] = p
-			return nil
+			return
 		}
 	}
-	if commit != nil {
+	if register {
 		m.Projects = append(m.Projects, p)
 	}
-	return nil
 }
 
 // SyncAllProjects syncs every registered worktree. Missing projects only warn.
@@ -61,7 +66,7 @@ func SyncAllProjects(ctx context.Context, g *gitx.Git, home string, m config.Mac
 			if !errors.As(err, &missing) {
 				return err
 			}
-			if err := SyncProject(ctx, g, wt, home, m, p, force); err != nil {
+			if _, err := SyncProject(ctx, g, wt, home, m, p, force); err != nil {
 				return err
 			}
 			fmt.Fprintf(out.Out, "synced %s\n", wt.Root)

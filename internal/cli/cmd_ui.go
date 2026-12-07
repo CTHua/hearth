@@ -9,17 +9,19 @@ import (
 	"github.com/CTHua/hearth/internal/brand"
 	"github.com/CTHua/hearth/internal/config"
 	"github.com/CTHua/hearth/internal/core"
+	"github.com/CTHua/hearth/internal/gitx"
 	"github.com/CTHua/hearth/internal/tui"
 )
 
-// runDefault runs when no command is given: the terminal UI in a terminal
-// inside a home repo, otherwise the help on stdout, as `help` prints it.
+// runDefault opens the appropriate terminal UI or prints help.
 func runDefault(ctx context.Context, s streams, g globals) error {
+	return runUIEntry(ctx, s, g, false)
+}
+
+func runUIEntry(ctx context.Context, s streams, g globals, explicit bool) error {
 	root, err := findRoot(g)
 	if isNoRoot(err) {
-		printUsage(s.out)
-		fmt.Fprintf(s.out, "\nno %s here or in any parent directory; run `%s init <dir>` first\n", brand.TeamFile, brand.Name)
-		return nil
+		return runProjectEntry(ctx, s, g, explicit)
 	}
 	if err != nil {
 		return err
@@ -28,12 +30,49 @@ func runDefault(ctx context.Context, s streams, g globals) error {
 		printUsage(s.out)
 		return nil
 	}
-	// The version gate runs before the UI opens.
 	home, err := loadRoot(s, root)
 	if err != nil {
 		return err
 	}
 	return showUI(ctx, s, home)
+}
+
+func runProjectEntry(ctx context.Context, s streams, g globals, explicit bool) error {
+	dir, err := startDir(g)
+	if err != nil {
+		return err
+	}
+	git, err := gitx.New(ctx)
+	var wt gitx.Worktree
+	if err == nil {
+		wt, err = git.Project(ctx, dir)
+	}
+	if err != nil {
+		if explicit || ctx.Err() != nil {
+			return err
+		}
+		// With no usable git worktree the default entry is the setup help.
+		printUsage(s.out)
+		_, err = fmt.Fprintf(s.out, "\nno %s here or in any parent directory; run `%s init <dir>` first\n", brand.TeamFile, brand.Name)
+		return err
+	}
+	if !g.terminal {
+		printUsage(s.out)
+		return nil
+	}
+	file, err := config.MachineFile()
+	if err != nil {
+		return err
+	}
+	actions, err := core.NewProject(git, wt, file)
+	if err != nil {
+		return err
+	}
+	syncOnQuit, err := openProjectUI(ctx, actions)
+	if err != nil || !syncOnQuit {
+		return err
+	}
+	return runCommand(ctx, s, g, []string{"sync"})
 }
 
 // isNoRoot reports whether the root search ended without a team file; a
@@ -59,11 +98,7 @@ func runUI(ctx context.Context, s streams, g globals, args []string) error {
 	if !g.terminal {
 		return apperr.New(apperr.Usage, "ui needs a terminal: stdin and stdout must both be terminals")
 	}
-	home, err := loadHome(s, g)
-	if err != nil {
-		return err
-	}
-	return showUI(ctx, s, home)
+	return runUIEntry(ctx, s, g, true)
 }
 
 // showUI runs the terminal UI on a home repo that passed the version gate.
@@ -85,3 +120,6 @@ func showUI(ctx context.Context, s streams, home *config.Home) error {
 var openUI = func(ctx context.Context, actions core.Actions) (bool, error) {
 	return tui.Run(ctx, actions)
 }
+
+// openProjectUI is the corresponding entry for a personal project worktree.
+var openProjectUI = tui.RunProject

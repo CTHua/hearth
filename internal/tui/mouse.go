@@ -200,11 +200,19 @@ func (m *Model) copy() tea.Cmd {
 		m.messages = []string{msgNothingToCopy}
 		return nil
 	}
-	m.messages = []string{fmt.Sprintf(msgSent, text)}
+	var cmd tea.Cmd
+	m.messages, cmd = sendToClipboard(text)
+	return cmd
+}
+
+// sendToClipboard is the toast and the command that send text, which is
+// not empty, to the clipboard.
+func sendToClipboard(text string) ([]string, tea.Cmd) {
+	messages := []string{fmt.Sprintf(msgSent, text)}
 	if lines := strings.Count(text, lineSeparator) + 1; lines > 1 {
-		m.messages = []string{fmt.Sprintf(msgSentLines, lines)}
+		messages = []string{fmt.Sprintf(msgSentLines, lines)}
 	}
-	return tea.SetClipboard(text)
+	return messages, tea.SetClipboard(text)
 }
 
 // rowText is the cursor row's URL, or its status message when it has no
