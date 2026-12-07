@@ -17,11 +17,11 @@ For engineers and AI coding agents working in this repo. `CLAUDE.md` loads only 
 | `internal/genfile` | Reading and writing `.hearth/state.json`, hashing, and the file and symlink checks used to detect hand edits, shared by `internal/mcp` and `internal/subagent`; each changes only its own records |
 | `internal/tomlstr` | Hand-written TOML values and keys (strings, arrays, inline tables, dotted keys), for places where the encoder cannot keep order |
 | `internal/giturl` | Parsing of the three URL forms and ssh/https conversion |
-| `internal/gitx` | Runs git with the inherited git local env vars removed |
+| `internal/gitx` | Runs git with the inherited git local env vars removed and enumerates the worktrees of a registered main or bare repo |
 | `internal/checkout` | Read-only status check of one checkout; the symlink check on the path and the checkout root check are also used by `internal/skill` |
 | `internal/clone` | Clones one product, or confirms an existing checkout |
 | `internal/skill` | The three skill sources, expansion of group members (one checkout per entry, each member checks its own `SKILL.md`), status, detached-commit install and pin changes, per-agent links, and `skill add` listing remote skills (`git clone --no-checkout` into the system temporary directory plus `git ls-tree`, reading only one blob, `.claude-plugin/plugin.json`); the built-in skills' `SKILL.md` files are in `internal/skill/builtin/` (go:embed) |
-| `internal/store` | Shared detached checkouts for personal projects, keyed by host, repository path and full commit |
+| `internal/store` | Installs, lists, sizes and prunes shared detached checkouts keyed by host, repo path and full commit |
 | `internal/dirswap` | Replaces a non-empty directory, moving the original back if it fails midway |
 | `internal/detect` | Detects the protocol with `git ls-remote` |
 | `internal/scaffold` | `hearth init`, marked section checks, and the byte-for-byte comparison of marked sections against the template (shared by `upgrade` and `doctor`) |
@@ -34,7 +34,12 @@ For engineers and AI coding agents working in this repo. `CLAUDE.md` loads only 
 
 ## Rules
 
-- Outside a Home Repo, personal sync writes checkouts under `$HEARTH_HOME/skills/`, links only in the current worktree, and the marked block in the shared Git exclude file. Only links resolving into the store are managed. Force replaces a modified store checkout and preserves foreign links and files.
+- Outside a Home Repo, personal sync writes checkouts under `$HEARTH_HOME/skills/`, the marked block in the shared Git exclude file,
+  and links in the current worktree. With `--all` it syncs every registered worktree. Only links resolving into the store are managed.
+  Force replaces a modified store checkout and preserves foreign links and files.
+- Project pins apply to whole catalog entries. Project removal cleans managed links in every worktree and the shared exclude block
+  before unregistering. Store prune retains catalog pins, project pins and versions linked in registered worktrees.
+  Only explicit prune removes unused versions, including their untracked files. Dry-run reports the same candidates.
 - Verification: work is done only when `gofmt -l .` prints nothing and `go vet ./...` and `go test ./...` both pass.
 - String constants that contain the package name live only in `internal/brand`. This line must print nothing:
 

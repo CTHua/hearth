@@ -24,7 +24,7 @@ func machineCommand(rest []string) (string, []string, bool) {
 	}
 	if rest[0] == "skill" && len(rest) > 1 {
 		switch rest[1] {
-		case "add", "update", "remove", "list", "enable", "disable", "sync":
+		case "add", "update", "pin", "unpin", "remove", "list", "enable", "disable", "sync":
 			return rest[1], rest[2:], true
 		}
 	}
@@ -35,7 +35,7 @@ func runMachine(ctx context.Context, s streams, g globals, op string, args []str
 	fs := newFlagSet(op)
 	var name, commit string
 	var subdirs listFlag
-	var force bool
+	var force, all bool
 	if op == "add" {
 		fs.StringVar(&name, flagName, "", "")
 		fs.Var(&subdirs, flagSubdir, "")
@@ -45,12 +45,21 @@ func runMachine(ctx context.Context, s streams, g globals, op string, args []str
 	}
 	if op == "sync" {
 		fs.BoolVar(&force, "force", false, "")
+		fs.BoolVar(&all, "all", false, "sync every registered worktree")
 	}
 	pos, help, err := parseArgs(fs, args)
 	if err != nil {
 		return err
 	}
 	if help {
+		switch op {
+		case "pin":
+			fmt.Fprintf(s.out, "usage: %s skill pin <entry> <commit>\n", brand.Name)
+			return nil
+		case "unpin":
+			fmt.Fprintf(s.out, "usage: %s skill unpin <entry>\n", brand.Name)
+			return nil
+		}
 		fmt.Fprintf(s.out, "%s %s options:\n", brand.Name, op)
 		fs.SetOutput(s.out)
 		fs.PrintDefaults()
@@ -60,6 +69,10 @@ func runMachine(ctx context.Context, s streams, g globals, op string, args []str
 	case "sync", "list":
 		if len(pos) != 0 {
 			return fmt.Errorf("%s takes no arguments", op)
+		}
+	case "pin":
+		if len(pos) != 2 {
+			return apperr.New(apperr.Usage, "skill pin takes an entry and a full commit SHA")
 		}
 	case "enable", "disable":
 		if len(pos) == 0 {
@@ -72,27 +85,26 @@ func runMachine(ctx context.Context, s streams, g globals, op string, args []str
 	}
 	var wt gitx.Worktree
 	var git *gitx.Git
-	if op == "enable" || op == "disable" || op == "sync" || op == "list" {
+	switch op {
+	case "enable", "disable", "pin", "unpin", "sync", "list":
 		git, err = gitx.New(ctx)
 		if err != nil {
 			return err
 		}
-		dir, err := startDir(g)
-		if err != nil {
-			return err
-		}
-		wt, err = git.Project(ctx, dir)
-		if err != nil && op != "list" {
-			return err
+		if !all {
+			dir, err := startDir(g)
+			if err != nil {
+				return err
+			}
+			wt, err = git.Project(ctx, dir)
+			if err != nil && op != "list" {
+				return err
+			}
 		}
 	}
-	file, err := config.MachineFile()
+	file, m, err := loadMachine()
 	if err != nil {
 		return err
-	}
-	m, err := config.LoadMachine(file)
-	if err != nil {
-		return fmt.Errorf("%s: %w", file, err)
 	}
 	idx := slices.IndexFunc(m.Projects, func(p config.Project) bool { return p.Path == wt.Key })
 	p := config.Project{Path: wt.Key}
@@ -128,6 +140,14 @@ func runMachine(ctx context.Context, s streams, g globals, op string, args []str
 		}
 		fmt.Fprintf(s.out, "updated skill %s: %s -> %s; run `%s sync` in each project that uses it\n",
 			result.Name, result.From, result.To, brand.Name)
+	case "pin", "unpin":
+		var override *string
+		if op == "pin" {
+			override = &pos[1]
+		}
+		if err := core.SetProjectPin(&m, p, pos[0], override); err != nil {
+			return err
+		}
 	case "remove":
 		affected, err := service.RemoveProjectSkill(pos[0])
 		if err != nil {
@@ -157,6 +177,9 @@ func runMachine(ctx context.Context, s streams, g globals, op string, args []str
 	case "list":
 		return printMachineSkills(s, m, p)
 	case "sync":
+		if all {
+			return core.SyncAllProjects(ctx, git, filepath.Dir(file), m, force, s.output())
+		}
 		if err := core.SyncProject(ctx, git, wt, filepath.Dir(file), m, p, force); err != nil {
 			fmt.Fprintln(s.err, err)
 			return apperr.Exit(apperr.ExitFailed)
@@ -192,6 +215,18 @@ func printMachineSkills(s streams, m config.Machine, p config.Project) error {
 		fmt.Fprintf(table, "%s\t%s\t%s\t%s\n", item.Name, group, commit, enabled)
 	}
 	return table.Flush()
+}
+
+func loadMachine() (string, config.Machine, error) {
+	file, err := config.MachineFile()
+	if err != nil {
+		return "", config.Machine{}, err
+	}
+	m, err := config.LoadMachine(file)
+	if err != nil {
+		return "", m, fmt.Errorf("%s: %w", file, err)
+	}
+	return file, m, nil
 }
 
 func machineError(err error, file string) error {

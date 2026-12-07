@@ -10,7 +10,6 @@ import (
 	"strings"
 
 	"github.com/CTHua/hearth/internal/config"
-
 	"github.com/CTHua/hearth/internal/gitx"
 	"github.com/CTHua/hearth/internal/skill"
 	"github.com/CTHua/hearth/internal/store"
@@ -118,18 +117,28 @@ func managedLink(root, path string) bool {
 // component exists but cannot be resolved, such as a dangling symlink:
 // where that one leads is unknown.
 func resolveExisting(path string) (string, bool) {
-	path = filepath.Clean(path)
-	rest := ""
-	for dir := path; ; dir = filepath.Dir(dir) {
-		resolved, err := filepath.EvalSymlinks(dir)
-		if err == nil {
-			return filepath.Join(resolved, rest), true
-		}
-		if _, statErr := os.Lstat(dir); statErr == nil || filepath.Dir(dir) == dir {
-			return "", false
-		}
-		rest = filepath.Join(filepath.Base(dir), rest)
+	resolved, err := filepath.EvalSymlinks(path)
+	if err == nil {
+		return resolved, true
 	}
+	if !os.IsNotExist(err) {
+		return "", false
+	}
+	path = strings.TrimRight(path, string(filepath.Separator))
+	if _, err := os.Lstat(path); !os.IsNotExist(err) {
+		return "", false
+	}
+	// Split preserves "alias/.." in an existing prefix; Dir would clean it
+	// and could pick another project when the final component is missing.
+	parent, name := filepath.Split(path)
+	if parent == "" || name == "" || name == ".." {
+		return "", false
+	}
+	resolved, ok := resolveExisting(parent)
+	if !ok {
+		return "", false
+	}
+	return filepath.Join(resolved, name), true
 }
 
 // Check all destination agents before changing the first link for this skill.

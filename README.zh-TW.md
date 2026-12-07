@@ -143,7 +143,31 @@ hearth sync
 
 清單、各專案開關與選填的 `[projects.pins]` 都在 `$HEARTH_HOME/config.toml`，預設為 `~/.hearth/config.toml`。啟用的 agent 會取得指向共用 checkout 的連結。在 Git repo 以外也能用 `skill list`、`skill update` 和 `skill remove` 管理清單。在專案執行 `skill disable demo` 再 `sync` 會移除連結。`sync --force` 和 `skill sync --force` 會重建被改過的 store checkout，連同裡面的未追蹤檔一起替換。
 
-同一個 repo 的 worktree 共用開關和 Git exclude 檔。關掉 skill 並在第一個 worktree 同步後，其他 worktree 的 Git status 會看見舊連結，直到在各自的 worktree 跑過 `sync`。
+同一個 repo 的 worktree 共用開關和 Git exclude 檔。預設的 `sync` 只更新目前的 worktree。
+關掉 skill 並在第一個 worktree 同步後，其他 worktree 的 Git status 會看見舊連結，直到在各自的 worktree 跑過 `sync`。
+
+要讓目前專案使用其他版本，指定清單項目名稱（group 用整組的名稱）和完整的小寫 commit SHA。用 `unpin` 就會恢復使用清單指定的版本。
+
+```sh
+hearth skill pin demo <commit>
+hearth sync
+hearth skill unpin demo
+hearth sync --all
+```
+
+`sync --all` 和 `skill sync --all` 會更新每個登記專案的所有 worktree。在 Home Repo 以外都能執行，包括 Git repo 以外的目錄。加上 `--force` 會重建被修改過的 store checkout。
+
+| 指令 | 用途 |
+| --- | --- |
+| `hearth project list` | 列出登記路徑和各專案啟用的 skill 數。 |
+| `hearth project remove [path]` | 移除指定專案的登記，預設是目前的 repo。清掉它在每個 worktree 管理的連結和共用的 exclude 標記區段。 |
+| `hearth store list` | 列出每個已安裝版本的路徑、大小（bytes）和引用它的專案數。 |
+| `hearth store prune --dry-run` | 預覽會刪除的版本和總大小。 |
+| `hearth store prune` | 刪除這些版本，並清理變空的上層目錄。 |
+
+`project` 和 `store` 指令可以在任何目錄執行。大小以檔案內容的 bytes 計算，包含 Git metadata。
+Prune 會保留清單及專案的 pin，也會保留登記專案中任何 worktree 仍連到的版本。
+被移除的 checkout 裡，未追蹤檔、ignored 檔及追蹤檔的修改都會一起刪除。有追蹤檔被修改的版本會在刪除前標出 `modified`。
 
 ## 運作方式
 

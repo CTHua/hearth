@@ -143,7 +143,33 @@ hearth sync
 
 The catalog, project choices and optional per-entry `[projects.pins]` overrides live in `$HEARTH_HOME/config.toml` (default `~/.hearth/config.toml`). Each enabled agent gets a link to the shared checkout. Use `skill list`, `skill update` and `skill remove` to manage the catalog even outside a Git repo. Use `skill disable demo` followed by `sync` to remove project links. Both `sync --force` and `skill sync --force` replace modified store checkouts, including their untracked files.
 
-Linked worktrees share project choices and Git’s exclude file. Sync each worktree separately. After disabling a skill and syncing one worktree, its old link appears in the other worktrees’ Git status until you sync them.
+Linked worktrees share project choices and Git’s exclude file. By default, `sync` updates only the current worktree.
+After disabling a skill and syncing one worktree, its old link appears in the other worktrees’ Git status until you sync them.
+
+To override one catalog entry for this project, use its entry name (the group name for a group) and a full lowercase commit SHA:
+
+```sh
+hearth skill pin demo <commit>
+hearth sync
+hearth skill unpin demo
+hearth sync --all
+```
+
+`sync --all` and `skill sync --all` update every worktree of every registered project.
+Run either outside a Home Repo, including outside Git, and add `--force` to replace modified store checkouts.
+
+| Command | Effect |
+| --- | --- |
+| `hearth project list` | Show each registered path and its enabled skill count. |
+| `hearth project remove [path]` | Unregister a project (default: current repo). Clear its worktree links and shared exclude block. |
+| `hearth store list` | Show the path, size in bytes and number of distinct projects using each installed version. |
+| `hearth store prune --dry-run` | Preview the versions to remove and their total size. |
+| `hearth store prune` | Delete those versions and their empty parent directories. |
+
+The `project` and `store` commands work from any directory. Sizes count file contents in bytes, including Git metadata.
+Prune keeps catalog pins, project pins and versions still linked in registered worktrees.
+It deletes untracked and ignored files inside each removed checkout, along with tracked edits.
+A checkout with tracked changes is labeled `modified` before removal.
 
 ## How it works
 
