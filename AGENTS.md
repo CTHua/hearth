@@ -32,6 +32,7 @@ For engineers and AI coding agents working in this repo. `CLAUDE.md` loads only 
 | `install.sh` | The `curl \| sh` install script (POSIX sh): picks the platform, downloads the archive and `SHA256SUMS` from the Release, verifies the checksum, and test-runs `version` in the install directory before replacing the file |
 | `scripts/` | `build-release.sh` builds the archives for 4 platforms and `SHA256SUMS`; `test-install.sh` tests `install.sh` offline with `file://` (run by both CI and the release workflow) |
 | `.github/workflows/release.yml` | Runs the checks and the build; on a tag, makes the build provenance attestation and creates a draft Release; PRs and manual runs only build and save the result as a workflow artifact |
+| `gui/` | Desktop app (Wails v3, dev only, not in CI or Releases): a nested Go module (`github.com/CTHua/hearth/gui`, `replace` to the root) so the root `go.mod` and the `CGO_ENABLED=0` release build stay untouched; `gui/backend` builds read-only DTO snapshots from `internal/core` and serializes every call; `gui/main.go` is the Wails service and the folder dialog; `gui/frontend` is React + Vite + Tailwind (pnpm, exact versions); `wails3 task prepare` creates the `frontend/dist` placeholder that `go:embed` needs and generates the TS bindings (both ignored) |
 
 ## Rules
 
@@ -43,6 +44,8 @@ For engineers and AI coding agents working in this repo. `CLAUDE.md` loads only 
   before unregistering. Store prune retains catalog pins, project pins and versions linked in registered worktrees.
   Only explicit prune removes unused versions, including their untracked files. Dry-run reports the same candidates.
 - Verification: work is done only when `gofmt -l .` prints nothing and `go vet ./...` and `go test ./...` both pass.
+- The root `./...` does not reach `gui/`, and CI does not build it. A change to `internal/core` or `gui/` also needs, in `gui/`:
+  `wails3 task prepare`, then `pnpm exec tsc --noEmit` and `pnpm build` in `gui/frontend`, then `go vet ./...` and `go test -race ./...`.
 - String constants that contain the package name live only in `internal/brand`. This line must print nothing:
 
   ```sh

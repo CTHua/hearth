@@ -1,0 +1,13 @@
+[Desktop Entry]
+Version=1.0
+Name=hearth
+Comment=Desktop app for hearth
+# The Exec line includes %u to pass the URL to the application
+Exec=/usr/local/bin/hearth %u
+Terminal=false
+Type=Application
+Icon=hearth
+Categories=Utility;
+StartupWMClass=hearth
+
+ 
