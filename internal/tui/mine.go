@@ -110,8 +110,10 @@ func (m *Model) mineKey(msg tea.KeyPressMsg) tea.Cmd {
 		if m.busy() {
 			return nil
 		}
-		agents := toggled(m.snap.home.Personal.Agents, config.Agents()[index])
-		err := m.actions.SetAgents(agents)
+		agent := config.Agents()[index]
+		on := !slices.Contains(m.snap.home.Personal.Agents, agent)
+		err := m.actions.SetAgent(agent, on)
+		agents := m.actions.Home().Personal.Agents
 		m.finishChoice(onSuccess([]string{fmt.Sprintf("agents: %s (saved to %s)", core.LabelList(agents), brand.LocalFile)}, err), err)
 	case sectionRepos:
 		if m.busy() {
@@ -202,19 +204,4 @@ func (m *Model) finishChoice(lines []string, err error) {
 		m.unsynced = true
 	}
 	m.finishNow(lines, false, err)
-}
-
-// toggled returns the known agents in their usual order, with agent flipped.
-func toggled(current []string, agent string) []string {
-	var next []string
-	for _, known := range config.Agents() {
-		on := slices.Contains(current, known)
-		if known == agent {
-			on = !on
-		}
-		if on {
-			next = append(next, known)
-		}
-	}
-	return next
 }

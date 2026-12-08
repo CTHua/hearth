@@ -58,9 +58,9 @@ func (index storeIndex) pinned(home, url, commit string) (*StoreRow, error) {
 	return index.find(filepath.Join(home, rel))
 }
 
-// ListStore counts the catalog pins, project overrides and enabled skills,
+// listStore counts the catalog pins, project overrides and enabled skills,
 // and links still present in each worktree, even for a disabled agent.
-func ListStore(ctx context.Context, g *gitx.Git, home string, m config.Machine) ([]StoreRow, error) {
+func listStore(ctx context.Context, g *gitx.Git, home string, m config.Machine) ([]StoreRow, error) {
 	versions, err := store.Versions(ctx, home)
 	if err != nil || len(versions) == 0 {
 		return nil, err
@@ -183,10 +183,10 @@ func markLinkedVersion(target string, versions storeIndex, used map[*StoreRow]bo
 	return nil
 }
 
-// PruneStore checks all references before removing the first checkout.
+// pruneStore checks all references before removing the first checkout.
 // Each candidate and its tracked state are printed before deletion.
-func PruneStore(ctx context.Context, g *gitx.Git, home string, m config.Machine, dryRun bool, out Output) error {
-	rows, err := ListStore(ctx, g, home, m)
+func pruneStore(ctx context.Context, g *gitx.Git, home string, m config.Machine, dryRun bool, out Output) error {
+	rows, err := listStore(ctx, g, home, m)
 	if err != nil {
 		return err
 	}

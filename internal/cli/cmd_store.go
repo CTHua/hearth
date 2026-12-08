@@ -3,12 +3,11 @@ package cli
 import (
 	"context"
 	"fmt"
-	"path/filepath"
 
 	"github.com/CTHua/hearth/internal/apperr"
 	"github.com/CTHua/hearth/internal/brand"
+	"github.com/CTHua/hearth/internal/config"
 	"github.com/CTHua/hearth/internal/core"
-	"github.com/CTHua/hearth/internal/gitx"
 )
 
 func runStore(ctx context.Context, s streams, _ globals, args []string) error {
@@ -32,19 +31,15 @@ func runStore(ctx context.Context, s streams, _ globals, args []string) error {
 	if (sub != "list" && sub != "prune") || len(pos) != 0 {
 		return apperr.New(apperr.Usage, "%s", brand.StoreUsage)
 	}
-	file, m, err := loadMachine()
+	file, err := config.MachineFile()
 	if err != nil {
 		return err
 	}
-	git, err := gitx.New(ctx)
-	if err != nil {
-		return err
-	}
-	home := filepath.Dir(file)
+	actions := core.NewMachine(file)
 	if sub == "prune" {
-		return core.PruneStore(ctx, git, home, m, dryRun, s.output())
+		return actions.PruneStore(ctx, dryRun, s.output())
 	}
-	rows, err := core.ListStore(ctx, git, home, m)
+	rows, err := actions.ListStore(ctx)
 	if err != nil {
 		return err
 	}

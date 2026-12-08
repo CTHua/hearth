@@ -13,6 +13,7 @@ import (
 	"github.com/CTHua/hearth/internal/brand"
 	"github.com/CTHua/hearth/internal/config"
 	"github.com/CTHua/hearth/internal/core"
+	"github.com/CTHua/hearth/internal/dirlock"
 	"github.com/CTHua/hearth/internal/version"
 )
 
@@ -227,20 +228,44 @@ func findRoot(g globals) (string, error) {
 	return config.FindRoot(start)
 }
 
-// loadHome finds the home repo and loads it through the version gate. Every
-// command except version, help, init and upgrade goes through here before
-// writing.
+// loadHome finds the home repo and loads it through the version gate for a
+// command that writes. Every writing command except init and upgrade goes
+// through here first.
 func loadHome(s streams, g globals) (*config.Home, error) {
+	return loadHomeFor(s, g, true)
+}
+
+// loadHomeToRead is loadHome for a command that only reads. It never probes
+// the lock, so it reports the config error as it is and cannot make a writer
+// that starts at the same moment fail.
+func loadHomeToRead(s streams, g globals) (*config.Home, error) {
+	return loadHomeFor(s, g, false)
+}
+
+// loadHomeFor serves commands that read or write depending on their arguments.
+func loadHomeFor(s streams, g globals, write bool) (*config.Home, error) {
 	root, err := findRoot(g)
 	if err != nil {
 		return nil, err
 	}
-	return loadRoot(s, root)
+	return loadRootFor(s, root, write)
 }
 
+// loadRoot loads root for a command that writes.
 func loadRoot(s streams, root string) (*config.Home, error) {
+	return loadRootFor(s, root, true)
+}
+
+func loadRootFor(s streams, root string, write bool) (*config.Home, error) {
 	home, err := config.Load(root, version.Current())
 	if err != nil {
+		// A writer such as upgrade may hold the files between versions; the
+		// writer about to start here would be refused for the lock anyway.
+		if write {
+			if busy := dirlock.Busy(root); busy != nil {
+				return nil, busy
+			}
+		}
 		return nil, err
 	}
 	for _, warning := range home.Warnings {

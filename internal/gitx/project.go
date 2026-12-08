@@ -8,24 +8,53 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+
+	"github.com/CTHua/hearth/internal/apperr"
 )
+
+// notWorktreeMessages are how git says a directory is outside any repository
+// or inside one with no work tree, such as a bare repo. The check runs git
+// under untranslatedLocale so a translated git says them the same way.
+var notWorktreeMessages = []string{"not a git repository", "must be run in a work tree"}
+
+// untranslatedLocale makes git print its messages in English; under the C
+// locale gettext also ignores LANGUAGE.
+var untranslatedLocale = []string{"LC_ALL=C"}
 
 // Worktree identifies the current checkout and the shared project settings.
 type Worktree struct{ Root, Key, Exclude string }
 
+func outsideWorktree(stderr string) bool {
+	for _, message := range notWorktreeMessages {
+		if strings.Contains(stderr, message) {
+			return true
+		}
+	}
+	return false
+}
+
 // Project resolves the first (main or bare) worktree and the shared exclude file.
 func (g *Git) Project(ctx context.Context, dir string) (Worktree, error) {
 	var p Worktree
-	top, err := g.Run(ctx, dir, "rev-parse", "--show-toplevel")
+	top, err := g.runEnv(ctx, untranslatedLocale, dir, "rev-parse", "--show-toplevel")
 	if err != nil {
-		return p, errors.New("run this command inside a git repo worktree")
+		if ctx.Err() != nil {
+			return p, ctx.Err()
+		}
+		// Only git's own "not a repository" answer is a usage error; others,
+		// such as a refused dubious-ownership repo, keep git's diagnosis.
+		var runErr *RunError
+		if errors.As(err, &runErr) && outsideWorktree(runErr.Stderr) {
+			return p, apperr.New(apperr.Usage, "run this command inside a git repo worktree")
+		}
+		return p, err
 	}
 	super, err := g.Run(ctx, dir, "rev-parse", "--show-superproject-working-tree")
 	if err != nil {
 		return p, err
 	}
 	if super != "" {
-		return p, errors.New("submodules cannot be personal projects")
+		return p, apperr.New(apperr.Usage, "submodules cannot be personal projects")
 	}
 	p.Key, _, err = g.worktreeList(ctx, dir)
 	if err != nil {

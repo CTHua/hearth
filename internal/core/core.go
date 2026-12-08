@@ -1,4 +1,4 @@
-// Package core holds every user action on a loaded home repo, shared by the
+// Package core holds user actions for Home Repos and personal projects, shared by the
 // CLI and the terminal UI. Actions take structured parameters and return
 // structured results; they parse no flags and pick no output stream.
 //
@@ -17,9 +17,11 @@ import (
 
 	"github.com/CTHua/hearth/internal/apperr"
 	"github.com/CTHua/hearth/internal/config"
+	"github.com/CTHua/hearth/internal/dirlock"
 	"github.com/CTHua/hearth/internal/mcp"
 	"github.com/CTHua/hearth/internal/skill"
 	"github.com/CTHua/hearth/internal/subagent"
+	"github.com/CTHua/hearth/internal/version"
 )
 
 const (
@@ -32,7 +34,7 @@ const (
 // Actions is what the terminal UI calls; Service implements it, and UI tests
 // pass a fake. Methods are not safe for concurrent use: run one at a time.
 type Actions interface {
-	// Home returns a copy of the home repo as the last action left it.
+	// Home returns a copy of the home repo on disk, or the last good copy if reloading fails.
 	Home() config.Home
 
 	AddRepo(ctx context.Context, p AddRepoParams) (AddRepoResult, error)
@@ -47,6 +49,7 @@ type Actions interface {
 	DetectProtocol(ctx context.Context) (string, error)
 
 	SetAgents(agents []string) error
+	SetAgent(agent string, on bool) error
 	EnableSkills(names []string) ([]string, error)
 	DisableSkills(names []string) ([]string, error)
 	AddSkill(ctx context.Context, p AddSkillParams) (AddSkillResult, error)
@@ -59,7 +62,7 @@ type Actions interface {
 	RemoveMCP(name string) (config.MCP, error)
 	EnableMCP(names []string) ([]string, error)
 	DisableMCP(names []string) ([]string, error)
-	ListMCP() []mcp.Row
+	ListMCP() ([]mcp.Row, error)
 	EnableSubagents(names []string) ([]string, error)
 	DisableSubagents(names []string) ([]string, error)
 	ListSubagents() ([]subagent.Row, error)
@@ -70,8 +73,8 @@ type Actions interface {
 
 var _ Actions = (*Service)(nil)
 
-// Service runs actions on one loaded home repo. Each action that writes a
-// file also updates the loaded copy, so later actions see the change.
+// Service reloads its Home Repo on each action. Writers hold the root directory
+// lock from the reload through the last filesystem change.
 type Service struct {
 	machine *config.Machine
 	home    *config.Home
@@ -82,9 +85,38 @@ func New(home *config.Home) *Service {
 	return &Service{home: home}
 }
 
-// Home returns a copy of the loaded home repo.
+// reload publishes only a complete, validated snapshot.
+func (s *Service) reload() (*config.Home, error) {
+	home, err := config.Load(s.home.Root, version.Current())
+	if err != nil {
+		return s.home, err
+	}
+	*s.home = *home
+	return s.home, nil
+}
+
+func writeHome[T any](s *Service, action func() (T, error)) (T, error) {
+	return dirlock.With(s.home.Root, func() (T, error) {
+		if _, err := s.reload(); err != nil {
+			var zero T
+			return zero, err
+		}
+		return action()
+	})
+}
+
+func (s *Service) write(action func() error) error {
+	_, err := writeHome(s, func() (struct{}, error) {
+		return struct{}{}, action()
+	})
+	return err
+}
+
+// Home returns the current home, falling back to the last good copy on error.
 func (s *Service) Home() config.Home {
-	return *s.home
+	// Listing methods surface reload errors; Home always has a snapshot.
+	home, _ := s.reload()
+	return *home
 }
 
 // Output is where a batch action streams its transcript: per-item lines and

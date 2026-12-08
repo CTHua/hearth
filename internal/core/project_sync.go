@@ -25,8 +25,8 @@ func projectFailure(err error) (ProjectSyncResult, error) {
 	return ProjectSyncResult{GeneralErrors: []error{err}}, err
 }
 
-// SyncProject reconciles one worktree against the shared project selection.
-func SyncProject(ctx context.Context, g *gitx.Git, wt gitx.Worktree,
+// syncProject reconciles one worktree against the shared project selection.
+func syncProject(ctx context.Context, g *gitx.Git, wt gitx.Worktree,
 	home string, m config.Machine, p config.Project, force bool,
 ) (ProjectSyncResult, error) {
 	if err := ctx.Err(); err != nil {

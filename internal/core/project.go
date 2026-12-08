@@ -10,6 +10,7 @@ import (
 	"github.com/CTHua/hearth/internal/apperr"
 	"github.com/CTHua/hearth/internal/brand"
 	"github.com/CTHua/hearth/internal/config"
+	"github.com/CTHua/hearth/internal/dirlock"
 	"github.com/CTHua/hearth/internal/gitx"
 )
 
@@ -19,6 +20,9 @@ type ProjectActions interface {
 	ListSkills(ctx context.Context) ([]ProjectSkillRow, error)
 	EnableSkills(names []string) ([]string, error)
 	DisableSkills(names []string) ([]string, error)
+	Pin(name, commit string) error
+	Unpin(name string) error
+	SyncWithForce(ctx context.Context, force bool, out Output) (ProjectSyncResult, error)
 	Sync(ctx context.Context, out Output) (ProjectSyncResult, error)
 }
 
@@ -44,23 +48,19 @@ var _ ProjectActions = (*ProjectService)(nil)
 // NewProject checks the personal file before opening actions for wt.
 func NewProject(g *gitx.Git, wt gitx.Worktree, file string) (*ProjectService, error) {
 	s := &ProjectService{git: g, wt: wt, file: file}
-	if _, err := s.load(); err != nil {
+	if _, err := loadMachine(s.file); err != nil {
+		// A writer may hold the personal file mid-change; say so instead.
+		if busy := dirlock.Busy(filepath.Dir(s.file)); busy != nil {
+			return nil, busy
+		}
 		return nil, err
 	}
 	return s, nil
 }
 
-func (s *ProjectService) load() (config.Machine, error) {
-	m, err := config.LoadMachine(s.file)
-	if err != nil {
-		return m, fmt.Errorf("%s: %w", s.file, err)
-	}
-	return m, nil
-}
-
 // Project returns the effective agents from the current personal file.
 func (s *ProjectService) Project() ProjectInfo {
-	m, err := s.load()
+	m, err := loadMachine(s.file)
 	info := ProjectInfo{Key: s.wt.Key, Root: s.wt.Root, Err: err}
 	if err == nil {
 		info.Agents = m.Agents
@@ -80,24 +80,26 @@ func (s *ProjectService) DisableSkills(names []string) ([]string, error) {
 }
 
 func (s *ProjectService) changeSkills(names []string, enable bool) ([]string, error) {
-	m, err := s.load()
-	if err != nil {
-		return nil, err
-	}
+	return withLockedMachine(s.file, func(m *config.Machine) ([]string, error) {
+		return s.selectSkills(m, names, enable)
+	})
+}
+
+func (s *ProjectService) selectSkills(m *config.Machine, names []string, enable bool) ([]string, error) {
 	p := m.Project(s.wt.Key)
-	service := MachineSkills(&m, p)
+	service := machineSkills(m, p)
 	op := "disable"
-	change := service.DisableSkills
+	change := service.disableSkills
 	if enable {
 		op = "enable"
-		change = service.EnableSkills
+		change = service.enableSkills
 	}
 	if len(names) == 0 {
-		return nil, fmt.Errorf("%s takes at least one name", op)
+		return nil, apperr.New(apperr.Usage, "%s takes at least one name", op)
 	}
 	changed, err := change(names)
 	if err != nil {
-		return nil, MachineError(err, s.file)
+		return nil, machineError(err, s.file)
 	}
 	// A non-nil result distinguishes an accepted no-op from a rejected
 	// selection, even if saving it fails after validation.
@@ -105,12 +107,12 @@ func (s *ProjectService) changeSkills(names []string, enable bool) ([]string, er
 		changed = []string{}
 	}
 	p.Skills = service.home.Personal.Skills
-	updateProject(&m, p, true)
+	updateProject(m, p, true)
 	return changed, m.Save(s.file)
 }
 
-// MachineError names the personal file in a diagnostic from a shared catalog action.
-func MachineError(err error, file string) error {
+// machineError names the personal file in a diagnostic from a shared catalog action.
+func machineError(err error, file string) error {
 	var issue *apperr.Error
 	if errors.As(err, &issue) {
 		copy := *issue
@@ -120,6 +122,25 @@ func MachineError(err error, file string) error {
 	return err
 }
 
+// Pin saves an entry override, registering this project if needed.
+func (s *ProjectService) Pin(name, commit string) error {
+	return s.changePin(name, &commit)
+}
+
+// Unpin restores the catalog default for an entry.
+func (s *ProjectService) Unpin(name string) error {
+	return s.changePin(name, nil)
+}
+
+func (s *ProjectService) changePin(name string, commit *string) error {
+	return runMachineWrite(s.file, func(m *config.Machine) error {
+		if err := setProjectPin(m, m.Project(s.wt.Key), name, commit); err != nil {
+			return err
+		}
+		return m.Save(s.file)
+	})
+}
+
 // Sync reconciles only this worktree and preserves edited checkouts.
 func (s *ProjectService) Sync(ctx context.Context, out Output) (ProjectSyncResult, error) {
 	return s.SyncWithForce(ctx, false, out)
@@ -127,12 +148,18 @@ func (s *ProjectService) Sync(ctx context.Context, out Output) (ProjectSyncResul
 
 // SyncWithForce runs the same action for the CLI, which can explicitly replace edited checkouts.
 func (s *ProjectService) SyncWithForce(ctx context.Context, force bool, out Output) (ProjectSyncResult, error) {
-	m, err := s.load()
-	if err != nil {
+	result, err := withLockedMachine(s.file, func(m *config.Machine) (ProjectSyncResult, error) {
+		return s.sync(ctx, *m, force, out)
+	})
+	if err != nil && len(result.GeneralErrors) == 0 && len(result.SkillErrors) == 0 {
 		return projectFailure(err)
 	}
+	return result, err
+}
+
+func (s *ProjectService) sync(ctx context.Context, m config.Machine, force bool, out Output) (ProjectSyncResult, error) {
 	p := m.Project(s.wt.Key)
-	result, err := SyncProject(ctx, s.git, s.wt, filepath.Dir(s.file), m, p, force)
+	result, err := syncProject(ctx, s.git, s.wt, filepath.Dir(s.file), m, p, force)
 	if err != nil {
 		if _, writeErr := fmt.Fprintln(out.Err, err); writeErr != nil {
 			result.GeneralErrors = append(result.GeneralErrors, writeErr)

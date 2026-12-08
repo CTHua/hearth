@@ -97,28 +97,37 @@ type snapshot struct {
 }
 
 func load(ctx context.Context, actions core.Actions) snapshot {
-	snap := snapshot{home: actions.Home(), servers: actions.ListMCP()}
+	snap := snapshot{home: actions.Home()}
+	servers, err := actions.ListMCP()
+	snap.problems = addProblems(snap.problems, err)
+	snap.servers = servers
 	repos, err := actions.ListRepos(ctx)
-	if err != nil {
-		snap.problems = append(snap.problems, reportLines(err)...)
-	}
+	snap.problems = addProblems(snap.problems, err)
 	snap.repos = repos
 	skills, err := actions.ListSkills(ctx)
-	if err != nil {
-		snap.problems = append(snap.problems, reportLines(err)...)
-	}
+	snap.problems = addProblems(snap.problems, err)
 	snap.skills = skills
 	subagents, err := actions.ListSubagents()
-	if err != nil {
-		snap.problems = append(snap.problems, reportLines(err)...)
-	}
+	snap.problems = addProblems(snap.problems, err)
 	snap.subagents = subagents
 	changes, err := actions.TeamChanges(ctx)
-	if err != nil {
-		snap.problems = append(snap.problems, reportLines(err)...)
-	}
+	snap.problems = addProblems(snap.problems, err)
 	snap.changes = changes
 	return snap
+}
+
+// addProblems keeps the first copy of each line in order. Every listing
+// reloads the same config files, so one broken file fails them all alike.
+func addProblems(problems []string, err error) []string {
+	if err == nil {
+		return problems
+	}
+	for _, line := range reportLines(err) {
+		if !slices.Contains(problems, line) {
+			problems = append(problems, line)
+		}
+	}
+	return problems
 }
 
 // job is the one background action that may run at a time: core.Actions

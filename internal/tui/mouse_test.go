@@ -78,7 +78,7 @@ func TestClickTabsRowsBoxesAndHints(t *testing.T) {
 	}
 	x, y = find(t, m, 1, "[✓]")
 	click(m, x+1, y)
-	expectCalls(t, f, "SetAgents []")
+	expectCalls(t, f, "SetAgent claude false")
 	x, y = find(t, m, 1, "( )")
 	click(m, x, y)
 	expectCalls(t, f, "SetProtocol ssh")

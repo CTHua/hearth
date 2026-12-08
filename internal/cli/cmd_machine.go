@@ -4,8 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"path/filepath"
-	"slices"
 	"strings"
 	"text/tabwriter"
 
@@ -13,9 +11,7 @@ import (
 	"github.com/CTHua/hearth/internal/brand"
 	"github.com/CTHua/hearth/internal/config"
 	"github.com/CTHua/hearth/internal/core"
-	"github.com/CTHua/hearth/internal/giturl"
 	"github.com/CTHua/hearth/internal/gitx"
-	"github.com/CTHua/hearth/internal/skill"
 )
 
 func machineCommand(rest []string) (string, []string, bool) {
@@ -68,7 +64,7 @@ func runMachine(ctx context.Context, s streams, g globals, op string, args []str
 	switch op {
 	case "sync", "list":
 		if len(pos) != 0 {
-			return fmt.Errorf("%s takes no arguments", op)
+			return apperr.New(apperr.Usage, "%s takes no arguments", op)
 		}
 	case "pin":
 		if len(pos) != 2 {
@@ -76,108 +72,91 @@ func runMachine(ctx context.Context, s streams, g globals, op string, args []str
 		}
 	case "enable", "disable":
 		if len(pos) == 0 {
-			return fmt.Errorf("%s takes at least one name", op)
+			return apperr.New(apperr.Usage, "%s takes at least one name", op)
 		}
 	default:
 		if len(pos) != 1 {
-			return fmt.Errorf("%s takes exactly one argument", op)
+			return apperr.New(apperr.Usage, "%s takes exactly one argument", op)
 		}
 	}
-	var wt gitx.Worktree
-	var git *gitx.Git
-	switch op {
-	case "enable", "disable", "pin", "unpin", "sync", "list":
-		git, err = gitx.New(ctx)
-		if err != nil {
-			return err
-		}
-		if !all {
-			dir, err := startDir(g)
-			if err != nil {
-				return err
-			}
-			wt, err = git.Project(ctx, dir)
-			if err != nil && op != "list" {
-				return err
-			}
-		}
-	}
-	switch op {
-	case "enable", "disable":
-		return runProjectAction(ctx, s, git, wt, op, pos, false)
-	case "sync":
-		if !all {
-			return runProjectAction(ctx, s, git, wt, op, nil, force)
-		}
-	}
-	file, m, err := loadMachine()
+	file, err := config.MachineFile()
 	if err != nil {
 		return err
 	}
-	p := m.Project(wt.Key)
-	service := core.MachineSkills(&m, p)
+	service := core.NewMachine(file)
+	switch op {
+	case "enable", "disable", "pin", "unpin", "list", "sync":
+		if op == "sync" && all {
+			return service.SyncAllProjects(ctx, force, s.output())
+		}
+		dir, err := startDir(g)
+		if err != nil {
+			return err
+		}
+		if op == "list" {
+			rows, err := service.ListSkills(ctx, dir)
+			if err != nil {
+				return err
+			}
+			return printMachineSkills(s, rows)
+		}
+		return runProjectAction(ctx, s, file, dir, op, pos, force)
+	}
 	given := setFlags(fs)
 	pin := givenValue(given, flagCommit, &commit)
 	switch op {
 	case "add":
-		if _, err := giturl.StoreKey(pos[0]); err != nil {
-			return err
-		}
 		result, err := service.AddSkill(ctx, core.AddSkillParams{
 			URL: pos[0], Commit: pin, Name: givenValue(given, flagName, &name), Subdirs: subdirs,
 		})
-		if err != nil {
-			return core.MachineError(err, file)
+		if result.Skill.Name == "" && err != nil {
+			return err
 		}
 		for _, line := range result.Lines() {
 			fmt.Fprintln(s.out, line)
 		}
 		fmt.Fprintln(s.out, result.EnableHint())
+		if err != nil {
+			return err
+		}
 	case "update":
 		result, err := service.UpdateSkill(ctx, pos[0], pin)
-		if err != nil {
-			return core.MachineError(err, file)
+		if result.Name == "" && err != nil {
+			return err
 		}
 		if result.Unchanged {
 			fmt.Fprintf(s.out, "skill %s is already pinned at %s; %s is unchanged\n", result.Name, result.To, file)
-			return nil
+			return err
 		}
 		fmt.Fprintf(s.out, "updated skill %s: %s -> %s; run `%s sync` in each project that uses it\n",
 			result.Name, result.From, result.To, brand.Name)
-	case "pin", "unpin":
-		var override *string
-		if op == "pin" {
-			override = &pos[1]
-		}
-		if err := core.SetProjectPin(&m, p, pos[0], override); err != nil {
+		if err != nil {
 			return err
 		}
 	case "remove":
-		affected, err := service.RemoveProjectSkill(pos[0])
-		if err != nil {
-			return core.MachineError(err, file)
+		affected, err := service.RemoveSkill(pos[0])
+		if affected == nil && err != nil {
+			return err
 		}
 		fmt.Fprintf(s.out, "removed skill %s\n", pos[0])
 		for _, path := range affected {
 			fmt.Fprintf(s.out, "no longer enabled in %s; run `%s sync` there to remove its links\n", path, brand.Name)
 		}
-	case "list":
-		return printMachineSkills(s, m, p)
-	case "sync":
-		return core.SyncAllProjects(ctx, git, filepath.Dir(file), m, force, s.output())
-	}
-	if err := m.Save(file); err != nil {
-		return err
+		if err != nil {
+			return err
+		}
 	}
 	fmt.Fprintf(s.out, "saved to %s\n", file)
 	return nil
 }
 
 // runProjectAction runs the same selection or worktree sync used by the project UI.
-func runProjectAction(ctx context.Context, s streams, git *gitx.Git, wt gitx.Worktree,
-	op string, names []string, force bool,
-) error {
-	file, err := config.MachineFile()
+func runProjectAction(ctx context.Context, s streams, file, dir, op string, names []string, force bool) error {
+	git, err := gitx.New(ctx)
+	if err != nil {
+		return err
+	}
+	wt, err := git.Project(ctx, dir)
 	if err != nil {
 		return err
 	}
@@ -185,14 +164,18 @@ func runProjectAction(ctx context.Context, s streams, git *gitx.Git, wt gitx.Wor
 	if err != nil {
 		return err
 	}
-	if op == "sync" {
+	var changed []string
+	switch op {
+	case "sync":
 		_, err := actions.SyncWithForce(ctx, force, s.output())
 		return err
-	}
-	var changed []string
-	if op == "enable" {
+	case "pin":
+		err = actions.Pin(names[0], names[1])
+	case "unpin":
+		err = actions.Unpin(names[0])
+	case "enable":
 		changed, err = actions.EnableSkills(names)
-	} else {
+	case "disable":
 		changed, err = actions.DisableSkills(names)
 	}
 	if changed != nil {
@@ -210,35 +193,19 @@ func runProjectAction(ctx context.Context, s streams, git *gitx.Git, wt gitx.Wor
 
 // printMachineSkills lists the personal catalog and the current project's
 // choices; outside a git repo every skill shows as not enabled.
-func printMachineSkills(s streams, m config.Machine, p config.Project) error {
+func printMachineSkills(s streams, rows []core.CatalogSkillRow) error {
 	table := tabwriter.NewWriter(s.out, 0, 0, 2, ' ', 0)
 	fmt.Fprintln(table, "NAME\tGROUP\tCOMMIT\tENABLED")
-	for _, item := range skill.ExternalCatalog(m.Skills).Items() {
+	for _, item := range rows {
 		group := item.Group
 		if group == "" {
 			group = noSource
 		}
-		commit := item.Skill.Commit
-		if pin, pinned := p.Pins[item.Skill.Name]; pinned {
-			commit = pin
-		}
 		enabled := noLabel
-		if slices.Contains(p.Skills, item.Name) {
+		if item.Enabled {
 			enabled = yesLabel
 		}
-		fmt.Fprintf(table, "%s\t%s\t%s\t%s\n", item.Name, group, commit, enabled)
+		fmt.Fprintf(table, "%s\t%s\t%s\t%s\n", item.Name, group, item.Commit, enabled)
 	}
 	return table.Flush()
-}
-
-func loadMachine() (string, config.Machine, error) {
-	file, err := config.MachineFile()
-	if err != nil {
-		return "", config.Machine{}, err
-	}
-	m, err := config.LoadMachine(file)
-	if err != nil {
-		return "", m, fmt.Errorf("%s: %w", file, err)
-	}
-	return file, m, nil
 }

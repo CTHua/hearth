@@ -28,28 +28,23 @@ type ProjectSkillRow struct {
 
 // ListSkills inspects links and store paths in catalog order without starting git.
 func (s *ProjectService) ListSkills(ctx context.Context) ([]ProjectSkillRow, error) {
-	m, err := s.load()
+	m, err := loadMachine(s.file)
 	if err != nil {
 		return nil, err
 	}
 	p := m.Project(s.wt.Key)
 	home := filepath.Dir(s.file)
 	storeRoot := filepath.Join(home, store.Dir)
-	chosen := make(map[string]bool, len(p.Skills))
-	for _, name := range p.Skills {
-		chosen[name] = true
-	}
+	chosen := chosenSkills(p)
 	var rows []ProjectSkillRow
 	for _, item := range skill.ExternalCatalog(m.Skills).Items() {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
+		commit, pinned := effectivePin(item.Skill, p)
 		row := ProjectSkillRow{
-			Name: item.Name, Group: item.Group, Invalid: item.Invalid,
-			Commit: item.Skill.Commit, Enabled: chosen[item.Name], State: skill.OK,
-		}
-		if commit, ok := p.Pins[item.Skill.Name]; ok {
-			row.Commit, row.ProjectPin = commit, true
+			Name: item.Name, Group: item.Group, Invalid: item.Invalid, State: skill.OK,
+			Commit: commit, ProjectPin: pinned, Enabled: chosen[item.Name],
 		}
 		if !row.Enabled {
 			row.State = skill.Disabled
@@ -72,6 +67,21 @@ func (s *ProjectService) ListSkills(ctx context.Context) ([]ProjectSkillRow, err
 		rows = append(rows, row)
 	}
 	return rows, nil
+}
+
+func chosenSkills(p config.Project) map[string]bool {
+	chosen := make(map[string]bool, len(p.Skills))
+	for _, name := range p.Skills {
+		chosen[name] = true
+	}
+	return chosen
+}
+
+func effectivePin(entry config.Skill, p config.Project) (string, bool) {
+	if commit, ok := p.Pins[entry.Name]; ok {
+		return commit, true
+	}
+	return entry.Commit, false
 }
 
 func (r *ProjectSkillRow) note(state skill.State, detail string) {

@@ -269,5 +269,8 @@ func skillCommand(s streams, g globals, args []string, verb string) (*config.Hom
 	if len(positional) > 0 {
 		return nil, apperr.New(apperr.Usage, "skill %s takes no arguments", verb)
 	}
+	if verb == "list" {
+		return loadHomeToRead(s, g)
+	}
 	return loadHome(s, g)
 }

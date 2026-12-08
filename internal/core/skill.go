@@ -118,6 +118,12 @@ func memberNames(subdirs []string) []string {
 // AddSkill pins an external skill, or a group of them, in the team file.
 // Everything known locally is checked before the remote is contacted.
 func (s *Service) AddSkill(ctx context.Context, p AddSkillParams) (AddSkillResult, error) {
+	return writeHome(s, func() (AddSkillResult, error) {
+		return s.addSkill(ctx, p)
+	})
+}
+
+func (s *Service) addSkill(ctx context.Context, p AddSkillParams) (AddSkillResult, error) {
 	u, err := giturl.Parse(p.URL)
 	if err != nil {
 		return AddSkillResult{}, apperr.New(apperr.Usage, "url %q: %v", p.URL, err)
@@ -401,6 +407,12 @@ type RemoveSkillResult struct {
 // groups have a member of that name, "<group>/<member>". Removing a group's
 // last member is a usage error: remove the group instead.
 func (s *Service) RemoveSkill(name string) (RemoveSkillResult, error) {
+	return writeHome(s, func() (RemoveSkillResult, error) {
+		return s.removeSkill(name)
+	})
+}
+
+func (s *Service) removeSkill(name string) (RemoveSkillResult, error) {
 	entry, found := s.home.Team.FindSkill(name)
 	if !found {
 		return s.removeMember(name)
@@ -503,6 +515,12 @@ type UpdateSkillResult struct {
 // the remote's HEAD when commit is nil. A group member has no pin of its
 // own, so naming one is a usage error.
 func (s *Service) UpdateSkill(ctx context.Context, name string, commit *string) (UpdateSkillResult, error) {
+	return writeHome(s, func() (UpdateSkillResult, error) {
+		return s.updateSkill(ctx, name, commit)
+	})
+}
+
+func (s *Service) updateSkill(ctx context.Context, name string, commit *string) (UpdateSkillResult, error) {
 	var result UpdateSkillResult
 	entry, found := s.home.Team.FindSkill(name)
 	if !found {
@@ -550,6 +568,12 @@ func (s *Service) UpdateSkill(ctx context.Context, name string, commit *string) 
 // valid member of that group. Built-in and invalid skills are refused, and
 // then nothing is written.
 func (s *Service) EnableSkills(names []string) ([]string, error) {
+	return writeHome(s, func() ([]string, error) {
+		return s.enableSkills(names)
+	})
+}
+
+func (s *Service) enableSkills(names []string) ([]string, error) {
 	cat, err := s.catalog()
 	if err != nil {
 		return nil, err
@@ -607,6 +631,12 @@ func (s *Service) EnableSkills(names []string) ([]string, error) {
 // usage error. It also removes stale choices, names no skill has any more,
 // which is why the catalog is read only for names that are not chosen.
 func (s *Service) DisableSkills(names []string) ([]string, error) {
+	return writeHome(s, func() ([]string, error) {
+		return s.disableSkills(names)
+	})
+}
+
+func (s *Service) disableSkills(names []string) ([]string, error) {
 	var expanded []string
 	for _, name := range names {
 		if containsFold(s.home.Personal.Skills, name) {
@@ -677,6 +707,9 @@ func containsFold(list []string, name string) bool {
 // ListSkills inspects every skill; it never connects to a remote or writes
 // a file.
 func (s *Service) ListSkills(ctx context.Context) ([]skill.Row, error) {
+	if _, err := s.reload(); err != nil {
+		return nil, err
+	}
 	git, cat, err := s.skillTools(ctx)
 	if err != nil {
 		return nil, err
@@ -687,6 +720,12 @@ func (s *Service) ListSkills(ctx context.Context) ([]skill.Row, error) {
 // SyncSkills settles the protocol when a clone needs it, then installs and
 // links the chosen skills.
 func (s *Service) SyncSkills(ctx context.Context, out Output) (BatchResult, error) {
+	return writeHome(s, func() (BatchResult, error) {
+		return s.syncSkills(ctx, out)
+	})
+}
+
+func (s *Service) syncSkills(ctx context.Context, out Output) (BatchResult, error) {
 	result := newBatch(readyLabel, warnedLabel)
 	git, cat, err := s.skillTools(ctx)
 	if err != nil {
@@ -724,9 +763,9 @@ func (s *Service) skillTools(ctx context.Context) (*gitx.Git, skill.Catalog, err
 	return git, cat, nil
 }
 
-// MachineSkills edits the in-memory external catalog. The caller saves it
+// machineSkills edits the in-memory external catalog. The caller saves it
 // together with project changes in a single config file replacement.
-func MachineSkills(m *config.Machine, p config.Project) *Service {
+func machineSkills(m *config.Machine, p config.Project) *Service {
 	home := &config.Home{Personal: config.Personal{Skills: p.Skills}, Team: config.Team{Skills: m.Skills}}
 	return &Service{machine: m, home: home}
 }
@@ -738,11 +777,11 @@ func (s *Service) catalog() (skill.Catalog, error) {
 	return skill.Discover(s.home)
 }
 
-// RemoveProjectSkill also drops every reference to the removed names.
+// removeProjectSkill also drops every reference to the removed names.
 // The caller persists the catalog and project edits together.
-func (s *Service) RemoveProjectSkill(name string) ([]string, error) {
+func (s *Service) removeProjectSkill(name string) ([]string, error) {
 	entry, whole := s.home.Team.FindSkill(name)
-	result, err := s.RemoveSkill(name)
+	result, err := s.removeSkill(name)
 	if err != nil {
 		return nil, err
 	}

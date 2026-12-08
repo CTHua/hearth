@@ -16,9 +16,9 @@ import (
 	"github.com/CTHua/hearth/internal/store"
 )
 
-// SetProjectPin changes the current project's override for a catalog entry.
+// setProjectPin changes the current project's override for a catalog entry.
 // A nil commit restores the catalog pin, including for an unregistered project.
-func SetProjectPin(m *config.Machine, p config.Project, name string, commit *string) error {
+func setProjectPin(m *config.Machine, p config.Project, name string, commit *string) error {
 	team := config.Team{Skills: m.Skills}
 	entry, ok := team.FindSkill(name)
 	if !ok {
@@ -52,8 +52,8 @@ func updateProject(m *config.Machine, p config.Project, register bool) {
 	}
 }
 
-// SyncAllProjects syncs every registered worktree. Missing projects only warn.
-func SyncAllProjects(ctx context.Context, g *gitx.Git, home string, m config.Machine, force bool, out Output) error {
+// syncAllProjects syncs every registered worktree. Missing projects only warn.
+func syncAllProjects(ctx context.Context, g *gitx.Git, home string, m config.Machine, force bool, out Output) error {
 	failed := 0
 	for _, p := range m.Projects {
 		err := g.VisitWorktrees(ctx, p.Path, func(wt gitx.Worktree) error {
@@ -66,7 +66,7 @@ func SyncAllProjects(ctx context.Context, g *gitx.Git, home string, m config.Mac
 			if !errors.As(err, &missing) {
 				return err
 			}
-			if _, err := SyncProject(ctx, g, wt, home, m, p, force); err != nil {
+			if _, err := syncProject(ctx, g, wt, home, m, p, force); err != nil {
 				return err
 			}
 			fmt.Fprintf(out.Out, "synced %s\n", wt.Root)
@@ -85,9 +85,9 @@ func SyncAllProjects(ctx context.Context, g *gitx.Git, home string, m config.Mac
 	return failedExit(failed)
 }
 
-// RemoveProject cleans the registered worktrees before dropping the config row.
+// removeProject cleans the registered worktrees before dropping the config row.
 // A failed cleanup leaves the registration available for a retry.
-func RemoveProject(ctx context.Context, g *gitx.Git, home string, m *config.Machine, path string) error {
+func removeProject(ctx context.Context, g *gitx.Git, home string, m *config.Machine, path string) error {
 	// Resolve existing parents even when the project itself is gone (for
 	// example /var on macOS). Old missing paths stay as written on load.
 	key, known := resolveExisting(path)

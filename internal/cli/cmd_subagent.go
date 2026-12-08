@@ -72,7 +72,7 @@ func runSubagentList(_ context.Context, s streams, g globals, args []string) err
 	if len(positional) > 0 {
 		return apperr.New(apperr.Usage, "subagent list takes no arguments")
 	}
-	home, err := loadHome(s, g)
+	home, err := loadHomeToRead(s, g)
 	if err != nil {
 		return err
 	}

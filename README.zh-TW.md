@@ -173,6 +173,8 @@ Prune 會保留清單及專案的 pin，也會保留登記專案中任何 worktr
 
 hearth 讀 Home Repo 根目錄的兩個檔案。它從目前目錄往上找 `hearth.toml` 決定根目錄，所以在 `products/<name>/` 裡也能跑；要從別處開始用 `-C <dir>`。
 
+同一時間只有一個 hearth 程序能寫入同一個 Home Repo 或個人的 `$HEARTH_HOME`。另一個程序嘗試寫入時會立即收到 `error [locked]`，exit code 為 `2`。
+
 | 檔案 | 內容 | 誰改 | 進 Git |
 | --- | --- | --- | --- |
 | `hearth.toml` | 產品 repo、外部 skill、MCP server | 團隊，走 PR | 是 |

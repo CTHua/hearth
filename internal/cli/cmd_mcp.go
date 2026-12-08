@@ -205,11 +205,14 @@ func runMCPList(_ context.Context, s streams, g globals, args []string) error {
 	if len(positional) > 0 {
 		return apperr.New(apperr.Usage, "mcp list takes no arguments")
 	}
-	home, err := loadHome(s, g)
+	home, err := loadHomeToRead(s, g)
 	if err != nil {
 		return err
 	}
-	rows := core.New(home).ListMCP()
+	rows, err := core.New(home).ListMCP()
+	if err != nil {
+		return err
+	}
 	table := tabwriter.NewWriter(s.out, 0, 0, 2, ' ', 0)
 	fmt.Fprintln(table, "NAME\tTRANSPORT\tENABLED\tMISSING")
 	for _, row := range rows {

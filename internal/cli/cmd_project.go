@@ -3,13 +3,11 @@ package cli
 import (
 	"context"
 	"fmt"
-	"os"
-	"path/filepath"
 
 	"github.com/CTHua/hearth/internal/apperr"
 	"github.com/CTHua/hearth/internal/brand"
+	"github.com/CTHua/hearth/internal/config"
 	"github.com/CTHua/hearth/internal/core"
-	"github.com/CTHua/hearth/internal/gitx"
 )
 
 func runProject(ctx context.Context, s streams, g globals, args []string) error {
@@ -38,49 +36,31 @@ func runProject(ctx context.Context, s streams, g globals, args []string) error 
 	default:
 		return apperr.New(apperr.Usage, "%s", brand.ProjectUsage)
 	}
-	file, m, err := loadMachine()
+	file, err := config.MachineFile()
 	if err != nil {
 		return err
 	}
+	actions := core.NewMachine(file)
 	if sub == "list" {
-		for _, p := range m.Projects {
+		projects, err := actions.ListProjects()
+		if err != nil {
+			return err
+		}
+		for _, p := range projects {
 			fmt.Fprintf(s.out, "%s\t%d skill(s)\n", p.Path, len(p.Skills))
 		}
 		return nil
-	}
-	git, err := gitx.New(ctx)
-	if err != nil {
-		return err
 	}
 	dir, err := startDir(g)
 	if err != nil {
 		return err
 	}
-	var key string
-	if len(pos) == 0 {
-		wt, err := git.Project(ctx, dir)
-		if err != nil {
-			return err
-		}
-		key = wt.Key
-	} else {
-		key = pos[0]
-		if !filepath.IsAbs(key) {
-			if !filepath.IsAbs(dir) {
-				cwd, err := os.Getwd()
-				if err != nil {
-					return err
-				}
-				dir = cwd + string(filepath.Separator) + dir
-			}
-			// Keep ".." until the project lookup has resolved preceding symlinks.
-			key = dir + string(filepath.Separator) + key
-		}
+	var path *string
+	if len(pos) == 1 {
+		path = &pos[0]
 	}
-	if err := core.RemoveProject(ctx, git, filepath.Dir(file), &m, key); err != nil {
-		return err
-	}
-	if err := m.Save(file); err != nil {
+	key, err := actions.RemoveProject(ctx, dir, path)
+	if err != nil {
 		return err
 	}
 	fmt.Fprintf(s.out, "removed project %s\n", key)

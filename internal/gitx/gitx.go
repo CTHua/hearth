@@ -87,7 +87,13 @@ func (g *Git) Cmd(ctx context.Context, dir string, args ...string) *exec.Cmd {
 // Run runs git and returns its stdout. A non-zero exit is a *RunError; an
 // interrupted run returns the context's error.
 func (g *Git) Run(ctx context.Context, dir string, args ...string) (string, error) {
+	return g.runEnv(ctx, nil, dir, args...)
+}
+
+// runEnv is Run with extra environment entries, which win over inherited ones.
+func (g *Git) runEnv(ctx context.Context, env []string, dir string, args ...string) (string, error) {
 	cmd := g.Cmd(ctx, dir, args...)
+	cmd.Env = append(cmd.Env, env...)
 	var stdout bytes.Buffer
 	var stderr bytes.Buffer
 	cmd.Stdout = &stdout

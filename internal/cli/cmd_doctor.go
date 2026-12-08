@@ -222,7 +222,7 @@ func checkGit(ctx context.Context, report *doctorReport) *gitx.Git {
 }
 
 func checkConfig(report *doctorReport, g globals) *config.Home {
-	home, err := loadHome(report.s, g)
+	home, err := loadHomeToRead(report.s, g)
 	if err != nil {
 		report.setup(err)
 		return nil
