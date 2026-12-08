@@ -162,7 +162,7 @@ func runRepoList(ctx context.Context, s streams, g globals, args []string) error
 	if len(positional) > 0 {
 		return apperr.New(apperr.Usage, "repo list takes no arguments")
 	}
-	home, err := loadHome(s, g)
+	home, err := loadHomeToRead(s, g)
 	if err != nil {
 		return err
 	}

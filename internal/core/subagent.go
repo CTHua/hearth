@@ -14,6 +14,12 @@ import (
 // that were not chosen yet. A name with no source file or an invalid one is
 // refused, and then nothing is written.
 func (s *Service) EnableSubagents(names []string) ([]string, error) {
+	return writeHome(s, func() ([]string, error) {
+		return s.enableSubagents(names)
+	})
+}
+
+func (s *Service) enableSubagents(names []string) ([]string, error) {
 	cat, err := subagent.Discover(s.home.Root)
 	if err != nil {
 		return nil, err
@@ -47,25 +53,36 @@ func (s *Service) EnableSubagents(names []string) ([]string, error) {
 // as they were written there. It also removes stale choices, names no
 // source file has any more, which is why it does not look at the sources.
 func (s *Service) DisableSubagents(names []string) ([]string, error) {
-	chosen, removed, err := withoutChoices(s.home.Personal.Subagents, names)
-	if err != nil {
-		return nil, err
-	}
-	if err := s.savePersonal(s.home.Personal.WithSubagents(chosen)); err != nil {
-		return nil, err
-	}
-	return removed, nil
+	return writeHome(s, func() ([]string, error) {
+		chosen, removed, err := withoutChoices(s.home.Personal.Subagents, names)
+		if err != nil {
+			return nil, err
+		}
+		if err := s.savePersonal(s.home.Personal.WithSubagents(chosen)); err != nil {
+			return nil, err
+		}
+		return removed, nil
+	})
 }
 
 // ListSubagents reports every subagent source and stale choice; it only
 // reads.
 func (s *Service) ListSubagents() ([]subagent.Row, error) {
+	if _, err := s.reload(); err != nil {
+		return nil, err
+	}
 	return subagent.Inspect(s.home)
 }
 
 // SyncSubagents writes or removes the generated subagent files of the
 // chosen agents. The error carries exit code 1 when a file failed.
 func (s *Service) SyncSubagents(force bool, out Output) (subagent.Result, error) {
+	return writeHome(s, func() (subagent.Result, error) {
+		return s.syncSubagents(force, out)
+	})
+}
+
+func (s *Service) syncSubagents(force bool, out Output) (subagent.Result, error) {
 	result, err := subagent.Sync(s.home, force, out.Out, out.Err)
 	if err != nil {
 		return result, err

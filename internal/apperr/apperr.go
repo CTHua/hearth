@@ -17,6 +17,7 @@ const (
 	Config         Category = "config"
 	Usage          Category = "usage"
 	Env            Category = "env"
+	Locked         Category = "locked"
 	PathConflict   Category = "path-conflict"
 	RemoteMismatch Category = "remote-mismatch"
 	CloneFailed    Category = "clone-failed"

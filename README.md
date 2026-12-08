@@ -175,6 +175,8 @@ A checkout with tracked changes is labeled `modified` before removal.
 
 hearth reads two files from the Home Repo root. It finds the root by walking up from the current directory until it sees `hearth.toml`, so it also works inside `products/<name>/`. Use `-C <dir>` to start somewhere else.
 
+Only one hearth process can write to a given Home Repo or personal `$HEARTH_HOME` at a time. A second writer fails immediately with `error [locked]` and exit code `2`.
+
 | File | Holds | Who changes it | In Git |
 | --- | --- | --- | --- |
 | `hearth.toml` | product repos, external skills, MCP servers | the team, through a PR | yes |

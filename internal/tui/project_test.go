@@ -88,6 +88,21 @@ func (f *projectFake) DisableSkills(names []string) ([]string, error) {
 	return names, nil
 }
 
+func (f *projectFake) Pin(name, commit string) error {
+	f.calls = append(f.calls, "Pin "+name+" "+commit)
+	return nil
+}
+
+func (f *projectFake) Unpin(name string) error {
+	f.calls = append(f.calls, "Unpin "+name)
+	return nil
+}
+
+func (f *projectFake) SyncWithForce(ctx context.Context, force bool, out core.Output) (core.ProjectSyncResult, error) {
+	f.calls = append(f.calls, fmt.Sprintf("SyncWithForce %t", force))
+	return f.Sync(ctx, out)
+}
+
 func (f *projectFake) Sync(ctx context.Context, out core.Output) (core.ProjectSyncResult, error) {
 	f.calls = append(f.calls, "Sync")
 	if f.block {

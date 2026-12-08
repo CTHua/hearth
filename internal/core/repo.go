@@ -45,6 +45,12 @@ type AddRepoResult struct {
 // AddRepo adds a repo to the team file. Everything known locally is checked
 // before the remote is contacted.
 func (s *Service) AddRepo(ctx context.Context, p AddRepoParams) (AddRepoResult, error) {
+	return writeHome(s, func() (AddRepoResult, error) {
+		return s.addRepo(ctx, p)
+	})
+}
+
+func (s *Service) addRepo(ctx context.Context, p AddRepoParams) (AddRepoResult, error) {
 	var result AddRepoResult
 	repo, err := newRepo(p)
 	if err != nil {
@@ -211,16 +217,18 @@ type RemoveRepoResult struct {
 
 // RemoveRepo removes a repo from the team file and leaves its checkout.
 func (s *Service) RemoveRepo(name string) (RemoveRepoResult, error) {
-	repo, found := s.home.Team.Find(name)
-	if !found {
-		return RemoveRepoResult{}, unknownNames([]string{name}, s.home.Team)
-	}
-	team, _ := s.home.Team.Without(name)
-	if err := s.saveTeam(team); err != nil {
-		return RemoveRepoResult{}, err
-	}
-	kept := exists(filepath.Join(s.home.Root, filepath.FromSlash(repo.Path)))
-	return RemoveRepoResult{Repo: repo, CheckoutKept: kept}, nil
+	return writeHome(s, func() (RemoveRepoResult, error) {
+		repo, found := s.home.Team.Find(name)
+		if !found {
+			return RemoveRepoResult{}, unknownNames([]string{name}, s.home.Team)
+		}
+		team, _ := s.home.Team.Without(name)
+		if err := s.saveTeam(team); err != nil {
+			return RemoveRepoResult{}, err
+		}
+		kept := exists(filepath.Join(s.home.Root, filepath.FromSlash(repo.Path)))
+		return RemoveRepoResult{Repo: repo, CheckoutKept: kept}, nil
+	})
 }
 
 // DescribeRepoResult is the entry after describe and whether the team file
@@ -233,6 +241,12 @@ type DescribeRepoResult struct {
 // DescribeRepo sets the description of a repo in the team file; a blank
 // description removes it. It needs no git and contacts no remote.
 func (s *Service) DescribeRepo(name string, description string) (DescribeRepoResult, error) {
+	return writeHome(s, func() (DescribeRepoResult, error) {
+		return s.describeRepo(name, description)
+	})
+}
+
+func (s *Service) describeRepo(name string, description string) (DescribeRepoResult, error) {
 	repo, found := s.home.Team.Find(name)
 	if !found {
 		return DescribeRepoResult{}, unknownNames([]string{name}, s.home.Team)
@@ -290,6 +304,9 @@ func (r RepoRow) StatusLabel() string {
 // ListRepos inspects every checkout; it only reads. With no repos it needs
 // no git and returns no rows.
 func (s *Service) ListRepos(ctx context.Context) ([]RepoRow, error) {
+	if _, err := s.reload(); err != nil {
+		return nil, err
+	}
 	if len(s.home.Team.Repos) == 0 {
 		return nil, nil
 	}
@@ -317,6 +334,12 @@ func (s *Service) ListRepos(ctx context.Context) ([]RepoRow, error) {
 // not, and the choice is left as it is. One repo failing does not stop the
 // others.
 func (s *Service) Clone(ctx context.Context, names []string, out Output) (BatchResult, error) {
+	return writeHome(s, func() (BatchResult, error) {
+		return s.clone(ctx, names, out)
+	})
+}
+
+func (s *Service) clone(ctx context.Context, names []string, out Output) (BatchResult, error) {
 	result := newBatch(string(clone.Cloned), string(clone.Skipped))
 	selected, err := selectRepos(s.home.Team, names)
 	if err != nil {
@@ -416,6 +439,12 @@ func noRepos(out Output, result BatchResult) (BatchResult, error) {
 // repos key every repo is already chosen, so nothing is written. A name the
 // team file does not have is a usage error, and then nothing is written.
 func (s *Service) EnableRepos(names []string) ([]string, error) {
+	return writeHome(s, func() ([]string, error) {
+		return s.enableRepos(names)
+	})
+}
+
+func (s *Service) enableRepos(names []string) ([]string, error) {
 	repos, err := s.namedRepos(names)
 	if err != nil {
 		return nil, err
@@ -447,6 +476,12 @@ func (s *Service) EnableRepos(names []string) ([]string, error) {
 // kept. A name the team file does not have is a usage error, as is a name
 // that is not chosen; then nothing is written. Checkouts are never touched.
 func (s *Service) DisableRepos(names []string) ([]string, error) {
+	return writeHome(s, func() ([]string, error) {
+		return s.disableRepos(names)
+	})
+}
+
+func (s *Service) disableRepos(names []string) ([]string, error) {
 	if _, err := s.namedRepos(names); err != nil {
 		return nil, err
 	}
@@ -523,6 +558,12 @@ func repoURLs(repos []config.Repo) []string {
 // FixRemote points origin at the expected URL for the named repos, or every
 // repo when names is empty, when only the protocol differs.
 func (s *Service) FixRemote(ctx context.Context, names []string, out Output) (BatchResult, error) {
+	return writeHome(s, func() (BatchResult, error) {
+		return s.fixRemote(ctx, names, out)
+	})
+}
+
+func (s *Service) fixRemote(ctx context.Context, names []string, out Output) (BatchResult, error) {
 	result := newBatch(fixedLabel, unchangedLabel)
 	git, err := gitx.New(ctx)
 	if err != nil {

@@ -123,6 +123,21 @@ func TestMineWithReposThatFailToListShowsNoEmptyState(t *testing.T) {
 	expectCalls(t, f, "EnableSkills [pdf]")
 }
 
+// Every listing reloads the same files, so one broken file fails several of
+// them with the same diagnosis; it is shown once.
+func TestOneBrokenFileShowsItsDiagnosisOnce(t *testing.T) {
+	f := newFake()
+	broken := apperr.New(apperr.Config, "%s: cannot parse", brand.TeamFile)
+	f.reposErr = broken
+	f.subagentsErr = broken
+	f.changesErr = broken
+	m := tallModel(f)
+	expectScreen(t, m, "cannot parse")
+	if count := strings.Count(screen(m), "cannot parse"); count != 1 {
+		t.Fatalf("diagnosis shown %d times:\n%s", count, screen(m))
+	}
+}
+
 func TestSpaceOnRepoRowTogglesTheChoice(t *testing.T) {
 	f := newFake()
 	m := tallModel(f)
@@ -269,7 +284,7 @@ func TestSuccessfulSyncClearsTheChangeAndAFailedOneKeepsIt(t *testing.T) {
 	if !m.SyncOnQuit() {
 		t.Error("a failed sync cleared the change")
 	}
-	expectCalls(t, f, "SetAgents [claude codex]", "Sync force=false", "DisableRepos [app]", "Sync force=false")
+	expectCalls(t, f, "SetAgent codex true", "Sync force=false", "DisableRepos [app]", "Sync force=false")
 }
 
 func TestCtrlCNeverAsksForASync(t *testing.T) {

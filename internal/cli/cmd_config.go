@@ -50,7 +50,7 @@ func runConfigProtocol(_ context.Context, s streams, g globals, args []string) e
 	if len(positional) > 1 {
 		return apperr.New(apperr.Usage, "config protocol takes at most one value")
 	}
-	home, err := loadHome(s, g)
+	home, err := loadHomeFor(s, g, len(positional) == 1)
 	if err != nil {
 		return err
 	}
@@ -90,7 +90,7 @@ func runConfigAgents(_ context.Context, s streams, g globals, args []string) err
 			return err
 		}
 	}
-	home, err := loadHome(s, g)
+	home, err := loadHomeFor(s, g, len(positional) == 1)
 	if err != nil {
 		return err
 	}

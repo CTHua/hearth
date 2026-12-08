@@ -18,6 +18,7 @@ import (
 	"github.com/CTHua/hearth/internal/apperr"
 	"github.com/CTHua/hearth/internal/brand"
 	"github.com/CTHua/hearth/internal/config"
+	"github.com/CTHua/hearth/internal/dirlock"
 	"github.com/CTHua/hearth/internal/scaffold"
 	"github.com/CTHua/hearth/internal/version"
 )
@@ -176,6 +177,15 @@ type configFile struct {
 // it was. Broken markers are a config error. A missing personal file is
 // skipped, never created.
 func Run(root string, plan Plan, check bool) ([]Change, error) {
+	if check {
+		return run(root, plan, true)
+	}
+	return dirlock.With(root, func() ([]Change, error) {
+		return run(root, plan, false)
+	})
+}
+
+func run(root string, plan Plan, check bool) ([]Change, error) {
 	sections, problems := scaffold.SectionChanges(root)
 	if len(problems) > 0 {
 		return nil, problems

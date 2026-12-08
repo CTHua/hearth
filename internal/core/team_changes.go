@@ -49,6 +49,9 @@ const (
 // no changes and no error. A HEAD version this build cannot read is an
 // error of one line.
 func (s *Service) TeamChanges(ctx context.Context) ([]TeamChange, error) {
+	if _, err := s.reload(); err != nil {
+		return nil, err
+	}
 	git, err := gitx.New(ctx)
 	if err != nil {
 		return nil, err

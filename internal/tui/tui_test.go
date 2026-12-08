@@ -172,6 +172,18 @@ func (f *fake) chooseRepos(names []string, chosen bool) {
 	}
 }
 
+func (f *fake) SetAgent(agent string, on bool) error {
+	f.record("SetAgent %s %t", agent, on)
+	agents := f.home.Personal.Agents
+	if on {
+		agents = append(agents, agent)
+	} else {
+		agents = slices.DeleteFunc(agents, func(a string) bool { return a == agent })
+	}
+	f.home.Personal.Agents = agents
+	return nil
+}
+
 func (f *fake) SetAgents(agents []string) error {
 	f.record("SetAgents %v", agents)
 	f.home.Personal.Agents = agents
@@ -255,8 +267,8 @@ func (f *fake) DisableMCP(names []string) ([]string, error) {
 	return names, nil
 }
 
-func (f *fake) ListMCP() []mcp.Row {
-	return f.servers
+func (f *fake) ListMCP() ([]mcp.Row, error) {
+	return f.servers, nil
 }
 
 func (f *fake) EnableSubagents(names []string) ([]string, error) {
@@ -469,7 +481,7 @@ func TestSkillsTab(t *testing.T) {
 	// repo rows are between them.
 	press(m, "1", "down", "down", "down", "space")
 	press(m, "down", "space")
-	expectCalls(t, f, "SetAgents []", "SetAgents [codex]")
+	expectCalls(t, f, "SetAgent claude false", "SetAgent codex true")
 	press(m, "down", "down", "down", "space")
 	press(m, "down", "space")
 	expectCalls(t, f, "EnableSkills [pdf]", "DisableSkills [notes]")
