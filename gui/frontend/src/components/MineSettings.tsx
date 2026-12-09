@@ -1,0 +1,69 @@
+import { useId } from "react";
+import { setAgent, setProtocol } from "../lib/api";
+import type { FolderSnapshot, Mine, Outcome } from "../lib/api";
+
+// giturl.SSH and giturl.HTTPS; detection is a long-running action (PR 2).
+const PROTOCOLS = ["ssh", "https"];
+
+export interface MineSettingsProps {
+  mine: Mine;
+  busy: boolean;
+  /** Runs a write; unsynced marks the folder as having changes no sync applied. */
+  choose: (call: (root: string) => Promise<Outcome<FolderSnapshot>>, unsynced: boolean) => void;
+}
+
+const LABEL = "text-xs font-medium uppercase tracking-wide text-neutral-500";
+
+/** The protocol and agent choices at the top of Mine. */
+export default function MineSettings({ mine, busy, choose }: MineSettingsProps) {
+  const protocolName = useId();
+  const agents = mine.agents ?? [];
+  const available = mine.availableAgents ?? [];
+  // Agents chosen in the personal file but unknown to this build still show.
+  const agentNames = [...available, ...agents.filter((agent) => !available.includes(agent))];
+
+  return (
+    <div className="grid grid-cols-[max-content_1fr] items-center gap-x-6 gap-y-2 rounded-md border border-neutral-200 bg-white px-4 py-3">
+      <span className={LABEL} id={`${protocolName}-label`}>
+        Protocol
+      </span>
+      <span role="radiogroup" aria-labelledby={`${protocolName}-label`} className="flex flex-wrap items-center gap-4">
+        {PROTOCOLS.map((protocol) => (
+          <label key={protocol} className="inline-flex cursor-pointer items-center gap-1.5">
+            <input
+              type="radio"
+              name={protocolName}
+              value={protocol}
+              checked={mine.protocol === protocol}
+              disabled={busy}
+              // Protocol is not a sync choice; the TUI does not mark it unsynced either.
+              onChange={() => choose((root) => setProtocol(root, protocol), false)}
+              className="accent-blue-600"
+            />
+            {protocol}
+          </label>
+        ))}
+        {mine.protocol === "" && <span className="text-neutral-500">not set · detect from the repo URLs</span>}
+      </span>
+      <span className={LABEL}>Agents</span>
+      <span className="flex flex-wrap items-center gap-4">
+        {agentNames.length === 0 && <span className="text-neutral-500">none</span>}
+        {agentNames.map((agent) => {
+          const on = agents.includes(agent);
+          return (
+            <label key={agent} className="inline-flex cursor-pointer items-center gap-1.5">
+              <input
+                type="checkbox"
+                checked={on}
+                disabled={busy}
+                onChange={() => choose((root) => setAgent(root, agent, !on), true)}
+                className="accent-blue-600"
+              />
+              {agent}
+            </label>
+          );
+        })}
+      </span>
+    </div>
+  );
+}
