@@ -1,5 +1,6 @@
 import type { Folder } from "../lib/api";
 import { baseName } from "../lib/format";
+import { useJobBusy } from "../lib/job-context";
 
 export interface FolderItemProps {
   folder: Folder;
@@ -9,6 +10,7 @@ export interface FolderItemProps {
 }
 
 export default function FolderItem({ folder, active, onOpen, onRemove }: FolderItemProps) {
+  const busy = useJobBusy();
   const tone = folder.missing ? "text-neutral-400" : active ? "text-neutral-900" : "text-neutral-700";
   return (
     <li className="group relative">
@@ -38,9 +40,11 @@ export default function FolderItem({ folder, active, onOpen, onRemove }: FolderI
         <button
           type="button"
           onClick={() => onRemove(folder.path)}
+          // The recent list is a write; opening a folder still works during a job.
+          disabled={busy}
           title="Remove from recent"
           aria-label={`Remove ${folder.path} from recent`}
-          className="absolute right-1 top-1.5 hidden size-5 items-center justify-center rounded text-neutral-400 hover:bg-neutral-300/60 hover:text-neutral-700 focus-visible:outline-2 focus-visible:outline-blue-500 group-hover:flex group-focus-within:flex"
+          className="absolute right-1 top-1.5 hidden size-5 items-center justify-center rounded text-neutral-400 hover:bg-neutral-300/60 hover:text-neutral-700 focus-visible:outline-2 focus-visible:outline-blue-500 disabled:cursor-not-allowed disabled:opacity-40 group-hover:flex group-focus-within:flex"
         >
           ×
         </button>

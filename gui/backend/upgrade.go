@@ -52,8 +52,10 @@ func sameUpgradePlan(current, expected []UpgradeChange) bool {
 }
 
 func (b *Backend) Upgrade(ctx context.Context, path string, expected []UpgradeChange) Result[UpgradeResult] {
-	b.mu.Lock()
-	defer b.mu.Unlock()
+	if err := b.lockWrite(); err != nil {
+		return Reply(UpgradeResult{}, err)
+	}
+	defer b.unlockWrite()
 	var result UpgradeResult
 	root, err := findRoot(path, true)
 	if err != nil {

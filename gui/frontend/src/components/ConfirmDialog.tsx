@@ -57,7 +57,7 @@ export default function ConfirmDialog({
           <Button onClick={onClose} disabled={pending} autoFocus>
             Cancel
           </Button>
-          <Button variant={danger ? "danger" : "primary"} onClick={() => void confirm()} disabled={pending}>
+          <Button variant={danger ? "danger" : "primary"} onClick={() => void confirm()} disabled={pending} write>
             {confirmLabel}
           </Button>
         </>

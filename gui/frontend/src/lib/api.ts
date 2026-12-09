@@ -1,5 +1,7 @@
 // The only module that talks to the generated Wails bindings. Components
 // import the DTO types and the calls from here.
+import { Events } from "@wailsio/runtime";
+import { AppCloseRequested, JobDone, JobLine as JobLineEvent } from "../../bindings/events";
 import { DesktopService } from "../../bindings/github.com/CTHua/hearth/gui";
 import type {
   CatalogSkill,
@@ -7,6 +9,10 @@ import type {
   FolderSnapshot,
   ForceTarget,
   HomeSnapshot,
+  JobLine,
+  JobResult,
+  JobStarted,
+  JobState,
   MachineSnapshot,
   MCPForm,
   Mine,
@@ -17,6 +23,8 @@ import type {
   Problem,
   ProjectSkill,
   ProjectSnapshot,
+  PruneCandidate,
+  PrunePlan,
   RegisteredProject,
   RepoForm,
   Result,
@@ -40,6 +48,10 @@ export type {
   FolderSnapshot,
   ForceTarget,
   HomeSnapshot,
+  JobLine,
+  JobResult,
+  JobStarted,
+  JobState,
   MachineSnapshot,
   MCPForm,
   Mine,
@@ -50,6 +62,8 @@ export type {
   Problem,
   ProjectSkill,
   ProjectSnapshot,
+  PruneCandidate,
+  PrunePlan,
   RegisteredProject,
   RepoForm,
   SkillForm,
@@ -73,6 +87,23 @@ export const MODE_PROJECT = "project";
 export const SYNC_OK = "ok";
 export const SYNC_PARTIAL = "partial";
 export const SYNC_FAILED = "failed";
+// JobResult.status (and SyncResult.status) of a cancelled job.
+export const JOB_INTERRUPTED = "interrupted";
+
+// JobResult.kind (gui/backend/jobs.go).
+export const JOB_CLONE = "clone";
+export const JOB_FIX_REMOTE = "fix-remote";
+export const JOB_DETECT = "detect-protocol";
+export const JOB_SYNC_HOME = "sync-home";
+export const JOB_SYNC_PROJECT = "sync-project";
+export const JOB_SYNC_ALL = "sync-all";
+export const JOB_PRUNE = "prune";
+
+// SyncItem.kind of a worktree that Sync all projects synced; its name is the worktree root.
+export const ITEM_PROJECT = "project";
+
+// Problem.category of a write refused because a job holds the slot.
+export const CATEGORY_LOCKED = "locked";
 
 /**
  * A call's result. saved on a failure means the write itself went through
@@ -269,24 +300,93 @@ export function removeProject(path: string): MachineWrite {
   return settle(() => DesktopService.RemoveProject(path));
 }
 
-/** Sync keeps partial results, so a failure of the bridge itself becomes a failed result. */
-export async function sync(mode: string, path: string, force: boolean): Promise<SyncResult> {
+// Long-running actions. Each starts a job and returns its id at once; the
+// output arrives as job:line events and the result as one job:done event.
+
+/** The new job's id. Zero with planChanged: a prune that started nothing. */
+export type JobStart = Promise<Outcome<JobStarted>>;
+
+export function startClone(path: string): JobStart {
+  return settle(() => DesktopService.StartClone(path));
+}
+
+export function startFixRemote(path: string, name: string): JobStart {
+  return settle(() => DesktopService.StartFixRemote(path, name));
+}
+
+export function startDetectProtocol(path: string): JobStart {
+  return settle(() => DesktopService.StartDetectProtocol(path));
+}
+
+/**
+ * Syncs one folder; mode picks the Home Repo or the personal project sync.
+ * confirmed is empty for a normal sync. For Force it is the list the user
+ * confirmed: the job forces only when the current targets equal it, and
+ * otherwise ends with sync.planChanged and the current list.
+ */
+export function startSync(mode: string, path: string, confirmed: ForceTarget[]): JobStart {
+  if (mode === MODE_HOME) return settle(() => DesktopService.StartSyncHome(path, confirmed));
+  return settle(() => DesktopService.StartSyncProject(path, confirmed));
+}
+
+export function startSyncAll(confirmed: ForceTarget[]): JobStart {
+  return settle(() => DesktopService.StartSyncAll(confirmed));
+}
+
+/** Runs a sync job of kind (JOB_SYNC_HOME, JOB_SYNC_PROJECT or JOB_SYNC_ALL) again. */
+export function startSyncJob(kind: string, path: string, confirmed: ForceTarget[]): JobStart {
+  if (kind === JOB_SYNC_ALL) return startSyncAll(confirmed);
+  return startSync(kind === JOB_SYNC_HOME ? MODE_HOME : MODE_PROJECT, path, confirmed);
+}
+
+/** A dry run: what a prune would remove now. */
+export function prunePreview(): Promise<Outcome<PrunePlan>> {
+  return settle(() => DesktopService.PrunePreview());
+}
+
+/** expected is the list the user confirmed; a different list comes back as plan with planChanged. */
+export function startPrune(expected: PruneCandidate[]): JobStart {
+  return settle(() => DesktopService.StartPrune(expected));
+}
+
+/** The current or last job, with its retained lines. */
+export async function jobState(): Promise<Outcome<JobState>> {
   try {
-    if (mode === MODE_HOME) return await DesktopService.SyncHome(path, force);
-    return await DesktopService.SyncProject(path, force);
+    return { ok: true, data: await DesktopService.JobState() };
   } catch (err) {
-    const problem = bridgeProblem(err);
-    return {
-      status: SYNC_FAILED,
-      done: [],
-      skipped: [],
-      warnings: [],
-      failures: [{ name: path, category: problem.category, message: problem.message }],
-      forceTargets: [],
-      snapshot: null,
-      snapshotProblem: null,
-    };
+    return { ok: false, error: bridgeProblem(err), saved: false };
   }
+}
+
+/**
+ * data is false when that job is no longer running (it ended, or another job
+ * is current). A failed bridge call is an error; the job then runs on.
+ */
+export async function cancelJob(id: number): Promise<Outcome<boolean>> {
+  try {
+    return { ok: true, data: await DesktopService.CancelJob(id) };
+  } catch (err) {
+    return { ok: false, error: bridgeProblem(err), saved: false };
+  }
+}
+
+/** Quits the app; the backend cancels a running job and waits for it first. */
+export function closeWindow(): Promise<void> {
+  return DesktopService.CloseWindow();
+}
+
+/** Each returns the function that unsubscribes. */
+export function onJobLine(handle: (line: JobLine) => void): () => void {
+  return Events.On(JobLineEvent, (event) => handle(event.data));
+}
+
+export function onJobDone(handle: (result: JobResult) => void): () => void {
+  return Events.On(JobDone, (event) => handle(event.data));
+}
+
+/** The window's close button; the backend already kept the window open. */
+export function onCloseRequested(handle: () => void): () => void {
+  return Events.On(AppCloseRequested, () => handle());
 }
 
 /** expected is the list the user confirmed; a different plan comes back with planChanged and writes nothing. */
