@@ -145,6 +145,7 @@ func (b *Backend) listFolders(ctx context.Context) (FolderList, error) {
 			// that Home Repo, so the merged row opens the registered checkout.
 			folders[i].Path = entry.Path
 			folders[i].Registered = true
+			folders[i].Problem = entry.Problem
 		}
 	}
 	for i, folder := range folders {
@@ -178,12 +179,18 @@ func registeredEntries(ctx context.Context, key string) ([]Folder, error) {
 		entries = append(entries, Folder{Path: wt.Root, Registered: true})
 		return nil
 	})
-	if errors.Is(err, gitx.ErrNotProject) {
-		// A deleted registration still gets a row, marked missing, so it can be seen.
-		err = nil
-	}
 	if len(entries) == 0 {
-		entries = []Folder{{Path: key, Registered: true}}
+		row := Folder{Path: key, Registered: true}
+		if errors.Is(err, gitx.ErrNotProject) {
+			// A deleted folder already has a Missing badge. An existing
+			// directory can instead be a stale registration inside another repo.
+			if _, statErr := os.Stat(key); !os.IsNotExist(statErr) {
+				p := problem(err)
+				row.Problem = &p
+			}
+			err = nil
+		}
+		entries = []Folder{row}
 	}
 	return entries, err
 }

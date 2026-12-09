@@ -1,4 +1,4 @@
-// Package backend builds read-only snapshots for the desktop app.
+// Package backend adapts core actions and builds snapshots for the desktop app.
 package backend
 
 import (
@@ -28,6 +28,15 @@ const (
 type Result[T any] struct {
 	Data  *T       `json:"data"`
 	Error *Problem `json:"error"`
+	// Saved means the write succeeded but refreshing its snapshot failed.
+	Saved bool `json:"saved"`
+}
+
+func afterWrite[T any](refresh Result[T]) Result[T] {
+	if refresh.Error != nil {
+		return Result[T]{Error: refresh.Error, Saved: true}
+	}
+	return refresh
 }
 
 func Reply[T any](value T, err error) Result[T] {
@@ -44,6 +53,18 @@ func problem(err error) Problem {
 	p := Problem{Category: internalCategory, Message: err.Error()}
 	var list apperr.List
 	var single *apperr.Error
+	if joined, ok := err.(interface{ Unwrap() []error }); ok {
+		var lines []string
+		for _, child := range joined.Unwrap() {
+			part := problem(child)
+			if p.Category == internalCategory {
+				p.Category = part.Category
+			}
+			lines = append(lines, part.Message)
+		}
+		p.Message = strings.Join(lines, "\n")
+		return p
+	}
 	switch {
 	case errors.As(err, &list) && len(list) > 0:
 		p.Category = string(list[0].Category)
@@ -54,7 +75,8 @@ func problem(err error) Problem {
 		p.Message = strings.Join(lines, "\n")
 	case errors.As(err, &single):
 		p.Category = string(single.Category)
-		p.Message = problemText(single)
+		// Keep context added by callers, such as the worktree path.
+		p.Message = strings.Replace(p.Message, single.Error(), problemText(single), 1)
 	}
 	return p
 }
@@ -86,70 +108,119 @@ func New(recentFile string) (*Backend, error) {
 func (b *Backend) ReadFolder(ctx context.Context, path string) Result[FolderSnapshot] {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	return Reply(readFolder(ctx, path))
+	return readFolder(ctx, path, false)
 }
 
 func (b *Backend) OpenFolder(ctx context.Context, path string) Result[FolderSnapshot] {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	snapshot, err := readFolder(ctx, path)
-	if err != nil {
-		return Reply(snapshot, err)
+	result := readFolder(ctx, path, false)
+	if result.Error != nil {
+		return result
 	}
 	// A broken history file must not keep a valid folder from opening.
 	if err := b.remember(path); err != nil {
 		p := problem(err)
-		snapshot.HistoryProblem = &p
+		result.Data.HistoryProblem = &p
 	}
-	return Reply(snapshot, nil)
+	return result
 }
 
-func readFolder(ctx context.Context, path string) (FolderSnapshot, error) {
-	var snapshot FolderSnapshot
+func findRoot(path string, exactRoot bool) (string, error) {
 	if path == "" {
-		return snapshot, apperr.New(apperr.Usage, "choose a folder")
-	}
-	path, err := filepath.Abs(path)
-	if err != nil {
-		return snapshot, err
+		return "", apperr.New(apperr.Usage, "choose a folder")
 	}
 	root, err := config.FindRoot(path)
-	if err == nil {
-		home, err := config.Load(root, version.Current())
-		if err != nil {
-			return snapshot, err
-		}
-		data := readHome(ctx, core.New(home))
-		if err := ctx.Err(); err != nil {
-			return snapshot, err
-		}
-		return FolderSnapshot{Mode: ModeHome, Root: root, Home: &data}, nil
+	if err != nil {
+		return root, err
 	}
-	var outside *config.NoRootError
-	if !errors.As(err, &outside) {
-		return snapshot, err
+	if exactRoot {
+		if err := requireRoot(path, root); err != nil {
+			return root, err
+		}
+	}
+	// The UI keeps and resends the physical root, so a symlink retargeted
+	// after the folder opened cannot redirect a later write.
+	return filepath.EvalSymlinks(root)
+}
+
+// Home Repo discovery keeps lexical paths while git reports physical worktree roots.
+func requireRoot(path, root string) error {
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		return err
+	}
+	if folderKey(abs) != folderKey(root) {
+		return apperr.New(apperr.Usage, "folder changed since it was opened; refresh")
+	}
+	return nil
+}
+
+func homeService(root string) (*core.Service, error) {
+	home, err := config.Load(root, version.Current())
+	if err != nil {
+		return nil, err
+	}
+	return core.New(home), nil
+}
+
+func projectService(ctx context.Context, path string, exactRoot bool) (*core.ProjectService, error) {
+	path, err := filepath.Abs(path)
+	if err != nil {
+		return nil, err
 	}
 	git, err := gitx.New(ctx)
 	if err != nil {
-		return snapshot, err
+		return nil, err
 	}
 	wt, err := git.Project(ctx, path)
 	if err != nil {
-		return snapshot, err
+		return nil, err
+	}
+	if exactRoot {
+		if err := requireRoot(path, wt.Root); err != nil {
+			return nil, err
+		}
 	}
 	file, err := config.MachineFile()
 	if err != nil {
-		return snapshot, err
+		return nil, err
 	}
-	actions, err := core.NewProject(git, wt, file)
+	return core.NewProject(git, wt, file)
+}
+
+func readFolder(ctx context.Context, path string, exactRoot bool) Result[FolderSnapshot] {
+	root, err := findRoot(path, exactRoot)
+	if err == nil {
+		changes, checkErr := checkUpgrade(root)
+		snapshot := FolderSnapshot{Mode: ModeHome, Root: root, UpgradeChanges: changes}
+		service, err := homeService(root)
+		if err != nil {
+			result := Reply(snapshot, err)
+			// Keep the original load error alongside the plan that can repair it.
+			if len(snapshot.UpgradeChanges) > 0 {
+				result.Data = &snapshot
+			}
+			return result
+		}
+		if checkErr != nil {
+			p := problem(checkErr)
+			snapshot.UpgradeProblem = &p
+		}
+		home := readHome(ctx, service)
+		snapshot.Home = &home
+		return Reply(snapshot, ctx.Err())
+	}
+	var outside *config.NoRootError
+	if !errors.As(err, &outside) {
+		return Reply(FolderSnapshot{}, err)
+	}
+	service, err := projectService(ctx, path, exactRoot)
 	if err != nil {
-		return snapshot, err
+		return Reply(FolderSnapshot{}, err)
 	}
-	project, err := readProject(ctx, actions)
-	if err != nil {
-		return snapshot, err
-	}
-	return FolderSnapshot{Mode: ModeProject, Root: wt.Root, Project: &project}, nil
+	project, err := readProject(ctx, service)
+	return Reply(FolderSnapshot{Mode: ModeProject, Root: project.Root, Project: &project, UpgradeChanges: []UpgradeChange{}}, err)
 }
 
 // Empty core lists are JSON arrays so consumers can iterate them directly.
