@@ -35,7 +35,7 @@ export default function McpTab({ home }: McpTabProps) {
     <div className="space-y-4">
       <PendingChanges changes={changes} />
       <TeamToolbar>
-        <Button onClick={() => setAdding(true)}>Add MCP server…</Button>
+        <Button write onClick={() => setAdding(true)}>Add MCP server…</Button>
       </TeamToolbar>
       <DataTable
         headers={["", "Name", "Transport", "Command / URL", "Env", ""]}

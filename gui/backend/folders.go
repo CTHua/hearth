@@ -80,8 +80,10 @@ func (b *Backend) remember(path string) error {
 }
 
 func (b *Backend) RemoveRecent(path string) Result[bool] {
-	b.mu.Lock()
-	defer b.mu.Unlock()
+	if err := b.lockWrite(); err != nil {
+		return Reply(false, err)
+	}
+	defer b.unlockWrite()
 	path, err := filepath.Abs(path)
 	if err != nil {
 		return Reply(false, err)

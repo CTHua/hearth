@@ -11,7 +11,7 @@ import StatusBadge from "./StatusBadge";
 import Toggle from "./Toggle";
 import { pinProjectSkill, setProjectSkills, unpinProjectSkill } from "../lib/api";
 import type { FolderSnapshot, Outcome, ProjectSkill, ProjectSnapshot } from "../lib/api";
-import { useFolder } from "../lib/folder-context";
+import { useApp, useFolder } from "../lib/folder-context";
 import { shortSha } from "../lib/format";
 import { usageProblem } from "../lib/form-text";
 import { groupChange, groupInvalidMessage, groupSkills } from "../lib/skill-groups";
@@ -42,7 +42,7 @@ function detailCell(skill: ProjectSkill): ReactNode {
 function pinButtons(entry: string, pinned: boolean, actions: RowActions): ReactNode {
   return (
     <span className="flex items-center gap-1">
-      <Button small variant="quiet" disabled={actions.busy} onClick={() => actions.pin(entry)} ariaLabel={`Pin ${entry}`}>
+      <Button small variant="quiet" disabled={actions.busy} write onClick={() => actions.pin(entry)} ariaLabel={`Pin ${entry}`}>
         Pin…
       </Button>
       {pinned && (
@@ -50,6 +50,7 @@ function pinButtons(entry: string, pinned: boolean, actions: RowActions): ReactN
           small
           variant="quiet"
           disabled={actions.busy}
+          write
           onClick={() => actions.unpin(entry)}
           ariaLabel={`Unpin ${entry}`}
         >
@@ -123,6 +124,7 @@ function rows(skills: ProjectSkill[], actions: RowActions): DataRow[] {
 
 export default function ProjectView({ project }: ProjectViewProps) {
   const folder = useFolder();
+  const app = useApp();
   const action = useAction();
   const [refusal, setRefusal] = useState<string | null>(null);
   const [pinning, setPinning] = useState<string | null>(null);
@@ -136,10 +138,11 @@ export default function ProjectView({ project }: ProjectViewProps) {
     folder.apply(snapshot);
     folder.refreshFolders();
   };
-  const run = async (call: (root: string) => Promise<Outcome<FolderSnapshot>>, unsynced: boolean) => {
-    const result = await action.run(() => call(folder.root), saved);
-    if (unsynced && result !== "failed") folder.markUnsynced();
-  };
+  const run = (call: (root: string) => Promise<Outcome<FolderSnapshot>>, unsynced: boolean) =>
+    app.holdClose(async () => {
+      const result = await action.run(() => call(folder.root), saved);
+      if (unsynced && result !== "failed") folder.markUnsynced();
+    });
   const write = (call: (root: string) => Promise<Outcome<FolderSnapshot>>, unsynced: boolean) => {
     setRefusal(null);
     void run(call, unsynced);

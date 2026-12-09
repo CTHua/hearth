@@ -28,7 +28,7 @@ const STORE_KEPT = "Store checkouts stay until the store is pruned.";
 function entryActions(entry: string, whole: string, machine: MachineActions, onUpdate: (entry: string) => void): ReactNode {
   return (
     <span className="flex items-center gap-1">
-      <Button small variant="quiet" onClick={() => onUpdate(entry)} ariaLabel={`Update pin of ${entry}`}>
+      <Button small variant="quiet" write onClick={() => onUpdate(entry)} ariaLabel={`Update pin of ${entry}`}>
         Update pin
       </Button>
       <RemoveButton name={entry} remove={() => removeCatalogSkill(entry)} onRemoved={machine.apply}>
@@ -104,7 +104,7 @@ export default function MachineView({ machine: snapshot }: MachineViewProps) {
     <div className="min-h-0 flex-1 space-y-6 overflow-y-auto px-5 py-4">
       <Section title="Catalog" aside={`${catalog.length} · defaults for new projects`}>
         <TeamToolbar>
-          <Button onClick={() => setAdding(true)}>Add skill…</Button>
+          <Button write onClick={() => setAdding(true)}>Add skill…</Button>
         </TeamToolbar>
         <DataTable
           headers={["", "Skill", "Group", "Pin", ""]}
