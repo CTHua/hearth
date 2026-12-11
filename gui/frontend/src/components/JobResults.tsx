@@ -3,6 +3,7 @@ import ForceDialog from "./ForceDialog";
 import SyncResultDialog from "./SyncResultDialog";
 import { JOB_INTERRUPTED, SYNC_OK, startSyncJob } from "../lib/api";
 import type { ForceTarget, JobResult, Problem, SyncResult } from "../lib/api";
+import { usePalette } from "../lib/command-context";
 import { forceOffer } from "../lib/force-offer";
 import { useJobTracker } from "../lib/job-context";
 
@@ -37,6 +38,7 @@ function shown(result: JobResult, forceRequested = false): Shown | null {
  */
 export default function JobResults() {
   const tracker = useJobTracker();
+  const palette = usePalette();
   const [open, setOpen] = useState<Shown | null>(null);
   const [forcing, setForcing] = useState<Forcing | null>(null);
   const [problem, setProblem] = useState<Problem | null>(null);
@@ -46,7 +48,10 @@ export default function JobResults() {
   const fresh = useSyncExternalStore(tracker.subscribe, () => open !== null && tracker.isFresh(open.result));
 
   useEffect(() => {
+    // A result can open by itself while the command palette is up; it
+    // replaces the palette, so two modal dialogs never stack.
     const show = (next: Shown | null) => {
+      if (next !== null) palette.close();
       setForcing(null);
       setProblem(null);
       setOpen(next);
@@ -60,6 +65,7 @@ export default function JobResults() {
     const offShow = tracker.onShowResult((result, request) => {
       const offer = request === "force" ? forceOffer(result, tracker.isFresh(result)) : null;
       if (offer?.kind === "force") {
+        palette.close();
         setOpen(null);
         setProblem(null);
         setForcing({ kind: result.kind, path: result.path, targets: offer.targets });
@@ -71,7 +77,7 @@ export default function JobResults() {
       offDone();
       offShow();
     };
-  }, [tracker]);
+  }, [tracker, palette]);
 
   if (forcing !== null) {
     return (

@@ -13,6 +13,7 @@ import JobButton from "./JobButton";
 import { JOB_CLONE, JOB_FIX_REMOTE, describeRepo, removeRepo, startClone, startFixRemote } from "../lib/api";
 import type { HomeSnapshot, TeamRepo } from "../lib/api";
 import { TEAM_FILE } from "../lib/brand";
+import { COMMAND_GROUPS, useCommands } from "../lib/command-context";
 import { useFolder } from "../lib/folder-context";
 import { changeKind } from "../lib/team-changes";
 
@@ -31,15 +32,23 @@ export default function ReposTab({ home }: ReposTabProps) {
   const changes = home.changes ?? [];
   // The checkout path comes from the Mine rows, which list the same repos.
   const pathOf = (name: string) => home.mine.repos?.find((repo) => repo.name === name)?.path ?? "";
+  const add = () => setAdding(true);
+  useCommands("team-repos", [{ id: "add-repo", title: "Add repo…", group: COMMAND_GROUPS.actions, write: true, run: add }]);
   return (
     <div className="space-y-4">
       <PendingChanges changes={changes} />
       <TeamToolbar>
-        <Button write onClick={() => setAdding(true)}>
+        <Button write onClick={add}>
           Add repo…
         </Button>
         {/* Like the TUI's c: every chosen repo without a checkout. */}
-        <JobButton kind={JOB_CLONE} path={folder.root} start={() => startClone(folder.root)} runningLabel="Cloning…">
+        <JobButton
+          kind={JOB_CLONE}
+          path={folder.root}
+          start={() => startClone(folder.root)}
+          runningLabel="Cloning…"
+          command={{ id: "clone", title: "Clone chosen repos", group: COMMAND_GROUPS.actions }}
+        >
           Clone chosen repos
         </JobButton>
       </TeamToolbar>
