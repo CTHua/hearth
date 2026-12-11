@@ -11,10 +11,10 @@ export interface ProblemBannerProps {
 
 export default function ProblemBanner({ problem, tone = "error", action }: ProblemBannerProps) {
   const colors =
-    tone === "error" ? "border-red-200 bg-red-50 text-red-800" : "border-amber-200 bg-amber-50 text-amber-900";
+    tone === "error" ? "border-bad/25 bg-bad-bg text-bad" : "border-sync/25 bg-sync-bg text-sync";
   return (
-    <div role="alert" className={`flex items-start gap-2 rounded-md border px-3 py-2 ${colors}`}>
-      <code className="shrink-0 rounded bg-white/70 px-1.5 py-px font-mono text-[11px] font-semibold">
+    <div role="alert" className={`flex items-start gap-2 rounded-xl border px-3.5 py-2.5 ${colors}`}>
+      <code className="shrink-0 rounded-md bg-raised/70 px-1.5 py-px font-mono text-[11.5px] font-medium">
         {problem.category}
       </code>
       <p className="min-w-0 flex-1 whitespace-pre-wrap break-words">{problem.message}</p>

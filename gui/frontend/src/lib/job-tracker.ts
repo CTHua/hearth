@@ -19,6 +19,14 @@ export interface JobView {
   /** Earlier lines were dropped; lines[0].seq - 1 of them. */
   truncated: boolean;
   result: JobResult | null;
+  /**
+   * result finished while this page watched it, and no job has started and
+   * no write has gone through since: its force targets still describe what
+   * a forced run would replace. Never true for a result only a backfill
+   * showed finished (a reload). The backend checks the confirmed list again
+   * before forcing (planChanged), so this only decides what to offer.
+   */
+  fresh: boolean;
 }
 
 const IDLE: JobView = {
@@ -31,6 +39,7 @@ const IDLE: JobView = {
   lines: [],
   truncated: false,
   result: null,
+  fresh: false,
 };
 
 export interface StartInfo {
@@ -54,7 +63,9 @@ export interface StartInfo {
 type Listener = () => void;
 /** quiet and forceRequested are what the start call of this page said; false for other jobs. */
 type DoneListener = (result: JobResult, quiet: boolean, forceRequested: boolean) => void;
-type ResultListener = (result: JobResult) => void;
+/** What the output panel asks of a finished job's dialog. */
+export type ResultRequest = "show" | "force";
+type ResultListener = (result: JobResult, request: ResultRequest) => void;
 
 /**
  * The one place that follows jobs. Live job:line and job:done events and the
@@ -127,15 +138,28 @@ export class JobTracker {
     return () => this.doneListeners.delete(listener);
   }
 
-  /** Called when the user asks to see a finished job's result again. */
+  /** Called when the user asks to see a finished job's result again, or to force it. */
   onShowResult(listener: ResultListener): () => void {
     this.resultListeners.add(listener);
     return () => this.resultListeners.delete(listener);
   }
 
-  showResult(result: JobResult): void {
-    for (const listener of this.resultListeners) listener(result);
+  showResult(result: JobResult, request: ResultRequest = "show"): void {
+    for (const listener of this.resultListeners) listener(result, request);
   }
+
+  /** Whether result is the newest job's and still fresh (see JobView.fresh). */
+  isFresh(result: JobResult): boolean {
+    const view = this.view;
+    return view.fresh && view.result !== null && view.result.jobId === result.jobId;
+  }
+
+  /** A write went through: the shown result's force targets may be out of date. */
+  expireFresh = (): void => {
+    if (!this.view.fresh) return;
+    this.view = { ...this.view, fresh: false };
+    this.notify();
+  };
 
   /** Starts a job through call; the outcome is the backend's reply. */
   async start(call: () => Promise<Outcome<JobStarted>>, info: StartInfo): Promise<Outcome<JobStarted>> {
@@ -143,8 +167,11 @@ export class JobTracker {
     this.notify();
     const outcome = await call();
     this.starting--;
+    // A call that started nothing (refused, or a prune whose plan changed)
+    // leaves the shown result fresh; a new job's first line also resets it.
     if (outcome.ok && outcome.data.jobId > 0) {
       const id = outcome.data.jobId;
+      if (this.view.fresh) this.view = { ...this.view, fresh: false };
       if (info.quiet === true) this.quiet.add(id);
       if (info.forceRequested === true) this.forceRequested.add(id);
       this.seenUnfinished(id);
@@ -244,6 +271,9 @@ export class JobTracker {
     if (id >= this.view.jobId) {
       if (id > this.view.jobId) this.reset(id, false);
       this.finish(result);
+      // Only the first job:done of a job this page saw unfinished; a result
+      // known only from a backfill after a reload is never fresh.
+      if (!this.notified.has(id) && this.pending.has(id)) this.view = { ...this.view, fresh: true };
       this.notify();
     }
     // A result already known from the backfill still notifies here; only a

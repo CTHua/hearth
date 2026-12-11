@@ -9,12 +9,12 @@ export interface JobRootProps {
  */
 export default function JobRoot({ path }: JobRootProps) {
   return (
-    <p className="text-xs text-neutral-500">
+    <p className="text-xs text-muted">
       {path === "" ? (
         "Every registered project"
       ) : (
         <>
-          Folder <code className="break-all font-mono text-neutral-700">{path}</code>
+          Folder <code className="break-all font-mono text-ink">{path}</code>
         </>
       )}
     </p>

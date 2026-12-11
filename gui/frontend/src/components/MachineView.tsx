@@ -17,6 +17,7 @@ import { formatBytes, shortSha } from "../lib/format";
 import { HINT_REMOTE_HEAD, NETWORK_PENDING, NOTE_UPDATE_SKILL } from "../lib/form-text";
 import { useMachine } from "../lib/folder-context";
 import type { MachineActions } from "../lib/folder-context";
+import { MACHINE_SECTION } from "../lib/sections";
 import { groupSkills } from "../lib/skill-groups";
 
 export interface MachineViewProps {
@@ -37,7 +38,7 @@ function entryActions(entry: string, whole: string, machine: MachineActions, onU
           <span className="font-medium">{entry}</span> from the personal catalog and from every registered project that
           chose it.
         </p>
-        <p className="text-neutral-600">{STORE_KEPT}</p>
+        <p className="text-muted">{STORE_KEPT}</p>
       </RemoveButton>
     </span>
   );
@@ -53,7 +54,7 @@ function catalogRows(catalog: CatalogSkill[], machine: MachineActions, onUpdate:
           null,
           <span className="font-medium">{line.group}</span>,
           <Muted>group of {line.members.length}</Muted>,
-          <code className="font-mono text-xs text-neutral-600" title={line.members[0]?.commit}>
+          <code className="font-mono text-xs text-muted" title={line.members[0]?.commit}>
             {shortSha(line.members[0]?.commit ?? "")}
           </code>,
           entryActions(line.group, "the whole group ", machine, onUpdate),
@@ -68,7 +69,7 @@ function catalogRows(catalog: CatalogSkill[], machine: MachineActions, onUpdate:
         <ChoiceBadge on={skill.enabled} />,
         <span className={line.grouped ? "pl-4" : "font-medium"}>{skill.name}</span>,
         <Muted>{skill.group}</Muted>,
-        <code className="font-mono text-xs text-neutral-600" title={skill.commit}>
+        <code className="font-mono text-xs text-muted" title={skill.commit}>
           {shortSha(skill.commit)}
         </code>,
         line.grouped ? (
@@ -77,7 +78,7 @@ function catalogRows(catalog: CatalogSkill[], machine: MachineActions, onUpdate:
               Remove <span className="font-medium">{skill.name}</span> from group{" "}
               <span className="font-medium">{skill.group}</span> in the personal catalog; the other members stay.
             </p>
-            <p className="text-neutral-600">{STORE_KEPT}</p>
+            <p className="text-muted">{STORE_KEPT}</p>
           </RemoveButton>
         ) : (
           entryActions(skill.name, "skill ", machine, onUpdate)
@@ -101,8 +102,8 @@ export default function MachineView({ machine: snapshot }: MachineViewProps) {
     machine.refreshFolders();
   };
   return (
-    <div className="min-h-0 flex-1 space-y-6 overflow-y-auto px-5 py-4">
-      <Section title="Catalog" aside={`${catalog.length} · defaults for new projects`}>
+    <div className="min-h-0 flex-1 space-y-6 overflow-y-auto px-8 py-4">
+      <Section id={MACHINE_SECTION.catalog} title="Catalog" aside={`${catalog.length} · defaults for new projects`}>
         <TeamToolbar>
           <Button write onClick={() => setAdding(true)}>Add skill…</Button>
         </TeamToolbar>
@@ -113,7 +114,7 @@ export default function MachineView({ machine: snapshot }: MachineViewProps) {
         />
       </Section>
 
-      <Section title="Registered projects" aside={projects.length}>
+      <Section id={MACHINE_SECTION.projects} title="Registered projects" aside={projects.length}>
         <DataTable
           headers={["Path", "Skills", "Pins", ""]}
           empty="No registered projects."
@@ -139,7 +140,7 @@ export default function MachineView({ machine: snapshot }: MachineViewProps) {
                   {pins.map(([name, commit]) => (
                     <span key={name} className="whitespace-nowrap text-xs">
                       {name}{" "}
-                      <code className="font-mono text-neutral-600" title={commit}>
+                      <code className="font-mono text-muted" title={commit}>
                         {shortSha(commit ?? "")}
                       </code>
                     </span>
@@ -151,7 +152,7 @@ export default function MachineView({ machine: snapshot }: MachineViewProps) {
                     and pins are dropped, and the links it manages are removed from every worktree, with the shared Git
                     exclude block.
                   </p>
-                  <p className="text-neutral-600">
+                  <p className="text-muted">
                     The worktrees and links or files of other tools are not touched. {STORE_KEPT}
                   </p>
                 </RemoveButton>,
@@ -161,7 +162,7 @@ export default function MachineView({ machine: snapshot }: MachineViewProps) {
         />
       </Section>
 
-      <Section title="Store" aside={`${store.length} · ${formatBytes(total)}`}>
+      <Section id={MACHINE_SECTION.store} title="Store" aside={`${store.length} · ${formatBytes(total)}`}>
         <DataTable
           headers={["Path", "Size", "Projects", ""]}
           empty="The store is empty."

@@ -1,10 +1,9 @@
 import { useEffect, useState } from "react";
-import Badge from "./Badge";
 import Button from "./Button";
+import { ChevronIcon } from "./Icons";
 import Modal from "./Modal";
 import OutputLines from "./OutputLines";
 import WriteProblem from "./WriteProblem";
-import Spinner from "./Spinner";
 import {
   JOB_CLONE,
   JOB_DETECT,
@@ -17,11 +16,12 @@ import {
   SYNC_FAILED,
   SYNC_OK,
   SYNC_PARTIAL,
+  startSyncJob,
 } from "../lib/api";
 import type { JobResult, Problem } from "../lib/api";
 import { requestCancel } from "../lib/cancel";
+import { forceOffer } from "../lib/force-offer";
 import { baseName } from "../lib/format";
-import type { Tone } from "../lib/format";
 import { useJobTracker, useJobView } from "../lib/job-context";
 import type { JobView } from "../lib/job-tracker";
 
@@ -35,19 +35,34 @@ const KIND_LABELS: Record<string, string> = {
   [JOB_PRUNE]: "Prune store",
 };
 
-const STATUS: Record<string, { label: string; tone: Tone }> = {
-  [SYNC_OK]: { label: "done", tone: "ok" },
-  [SYNC_PARTIAL]: { label: "partial", tone: "warn" },
-  [SYNC_FAILED]: { label: "failed", tone: "error" },
-  [JOB_INTERRUPTED]: { label: "interrupted", tone: "muted" },
+type ChipTone = "run" | "ok" | "bad" | "off";
+
+const CHIP_TONES: Record<ChipTone, string> = {
+  run: "bg-sync-bg text-sync",
+  ok: "bg-ok-bg text-ok",
+  bad: "bg-bad-bg text-bad",
+  off: "bg-off-bg text-off",
+};
+
+const STATUS: Record<string, { label: string; tone: ChipTone }> = {
+  [SYNC_OK]: { label: "ok", tone: "ok" },
+  [SYNC_PARTIAL]: { label: "partial", tone: "bad" },
+  [SYNC_FAILED]: { label: "failed", tone: "bad" },
+  [JOB_INTERRUPTED]: { label: "cancelled", tone: "off" },
 };
 
 function title(view: JobView): string {
+  if (view.jobId === 0) return "Output";
   const label = KIND_LABELS[view.kind] ?? "Action";
   return view.path === "" ? label : `${label} · ${baseName(view.path)}`;
 }
 
-/** The bottom panel with the current or last job's output. */
+/**
+ * The current or last job's output. One element at every width (see
+ * .app-output in index.css): a right column from 1280px, below that a bottom
+ * panel that collapses to its header row. Only CSS moves it, so the log and
+ * its scroll position survive a resize.
+ */
 export default function OutputPanel() {
   const view = useJobView();
   const [open, setOpen] = useState(false);
@@ -57,19 +72,24 @@ export default function OutputPanel() {
     if (view.jobId > 0 && view.running) setOpen(true);
   }, [view.jobId, view.running]);
 
-  if (view.jobId === 0) return null;
   // seq counts every line of the job from 1, so a gap before the first kept
   // line is the number of lines dropped (the backend keeps the last 5000).
   const hidden = view.truncated && view.lines.length > 0 ? view.lines[0].seq - 1 : 0;
   return (
-    <section aria-label="Output panel" className="flex shrink-0 flex-col border-t border-neutral-300 bg-white">
+    <section aria-label="Output panel" className="app-output flex min-h-0 flex-col border-t border-line bg-surface">
       <PanelBar view={view} open={open} onToggle={() => setOpen(!open)} />
-      {open && (
-        <div className="flex h-56 flex-col">
-          <OutputLines lines={view.lines} hidden={hidden} />
-          <PanelEnd view={view} />
-        </div>
-      )}
+      <div className={`output-body min-h-0 flex-1 flex-col gap-2 px-4 pb-4 ${open ? "flex" : "is-collapsed flex"}`}>
+        {view.jobId === 0 ? (
+          <p className="px-1 text-[12.5px] text-muted">No job has run in this session.</p>
+        ) : (
+          <>
+            <div className="output-log flex min-h-0 flex-col">
+              <OutputLines lines={view.lines} hidden={hidden} />
+            </div>
+            <PanelEnd view={view} />
+          </>
+        )}
+      </div>
     </section>
   );
 }
@@ -81,27 +101,42 @@ interface PanelBarProps {
 }
 
 function PanelBar({ view, open, onToggle }: PanelBarProps) {
-  const status = view.result === null ? undefined : STATUS[view.result.status];
+  const result = view.result;
   return (
-    <div className="flex items-center gap-2 px-3 py-1.5">
+    <div className="flex flex-wrap items-center gap-2 px-4 py-3">
       <button
         type="button"
         onClick={onToggle}
         aria-expanded={open}
-        className="flex min-w-0 flex-1 items-center gap-2 rounded text-left text-xs font-medium text-neutral-700 focus-visible:outline-2 focus-visible:outline-blue-500"
+        aria-label={open ? "Collapse output" : "Expand output"}
+        className="output-toggle flex size-6 shrink-0 items-center justify-center rounded-md text-muted hover:bg-sunken hover:text-ink focus-visible:outline-2 focus-visible:outline-accent"
       >
-        <span aria-hidden className="w-3 text-neutral-500">
-          {open ? "▾" : "▸"}
-        </span>
-        <span className="truncate" title={view.path}>
-          {title(view)}
-        </span>
-        {view.running && <Spinner label={view.cancelling ? "cancelling…" : "running"} />}
-        {status !== undefined && <Badge tone={status.tone}>{status.label}</Badge>}
+        <ChevronIcon size={14} open={open} />
       </button>
-      {view.running && <CancelButton view={view} />}
-      {view.result !== null && view.result.sync !== null && <ResultButton result={view.result} />}
+      <h2 className="min-w-0 truncate font-display text-[16px] font-semibold tracking-tight text-ink" title={view.path}>
+        {title(view)}
+      </h2>
+      <StatusChip view={view} />
+      <div className="ml-auto flex items-center gap-2">
+        {view.running && <CancelButton view={view} />}
+        {result !== null && <ResultActions view={view} result={result} />}
+      </div>
     </div>
+  );
+}
+
+function StatusChip({ view }: { view: JobView }) {
+  let chip: { label: string; tone: ChipTone } | undefined;
+  if (view.running) chip = { label: view.cancelling ? "cancelling…" : "running", tone: "run" };
+  else if (view.result !== null) chip = STATUS[view.result.status];
+  if (chip === undefined) return null;
+  return (
+    <span
+      role="status"
+      className={`shrink-0 whitespace-nowrap rounded-full px-2.5 py-0.5 font-mono text-[12px] font-medium ${CHIP_TONES[chip.tone]}`}
+    >
+      {chip.label}
+    </span>
   );
 }
 
@@ -137,39 +172,77 @@ function CancelButton({ view }: { view: JobView }) {
   );
 }
 
-// Also reaches a result recovered from JobState after a reload, and its Force.
-function ResultButton({ result }: { result: JobResult }) {
+interface ResultActionsProps {
+  view: JobView;
+  result: JobResult;
+}
+
+// View result also reaches a result recovered from JobState after a reload.
+// Force… opens the Force dialog with the result's own targets while it is
+// fresh; once a job or a write has run since, Sync again plans afresh.
+function ResultActions({ view, result }: ResultActionsProps) {
   const tracker = useJobTracker();
+  const [problem, setProblem] = useState<Problem | null>(null);
+  const offer = forceOffer(result, view.fresh);
+
+  const syncAgain = async () => {
+    setProblem(null);
+    const { kind, path } = result;
+    const outcome = await tracker.start(() => startSyncJob(kind, path, []), { kind, path });
+    if (!outcome.ok) setProblem(outcome.error);
+  };
+
   return (
-    <Button small onClick={() => tracker.showResult(result)}>
-      View result
-    </Button>
+    <>
+      {offer?.kind === "force" && (
+        <Button small variant="danger" write onClick={() => tracker.showResult(result, "force")}>
+          Force…
+        </Button>
+      )}
+      {offer?.kind === "sync-again" && (
+        <Button small write onClick={() => void syncAgain()}>
+          Sync again
+        </Button>
+      )}
+      {result.sync !== null && (
+        <Button small onClick={() => tracker.showResult(result)}>
+          View result
+        </Button>
+      )}
+      {problem !== null && (
+        <Modal
+          title="Could not start"
+          onClose={() => setProblem(null)}
+          footer={
+            <Button variant="primary" onClick={() => setProblem(null)} autoFocus>
+              Close
+            </Button>
+          }
+        >
+          <WriteProblem problem={problem} />
+        </Modal>
+      )}
+    </>
   );
 }
 
 function PanelEnd({ view }: { view: JobView }) {
   if (view.running && view.cancelling) {
     return (
-      <p className="border-t border-neutral-200 px-4 py-1.5 text-xs text-neutral-600">
-        Cancelling… An MCP or subagent step that already started finishes first.
-      </p>
+      <p className="px-1 text-xs text-muted">Cancelling… An MCP or subagent step that already started finishes first.</p>
     );
   }
   const result = view.result;
   if (result === null) return null;
   if (result.status === JOB_INTERRUPTED) {
-    return (
-      <p className="border-t border-neutral-200 px-4 py-1.5 text-xs text-neutral-600">
-        Cancelled. Work finished before the cancel is kept.
-      </p>
-    );
+    return <p className="px-1 text-xs text-muted">Cancelled. Work finished before the cancel is kept.</p>;
   }
   // A sync reports each failure in its result dialog; its problem is only the exit status.
   const problem = result.sync === null ? result.problem : null;
   if (problem === null) return null;
   return (
-    <p className="border-t border-red-200 bg-red-50 px-4 py-1.5 text-xs text-red-800 whitespace-pre-wrap break-words">
-      <code className="mr-2 font-mono font-semibold">{problem.category}</code>
+    <p className="rounded-[10px] border border-bad/25 bg-bad-bg px-3 py-2 text-xs text-bad whitespace-pre-wrap break-words">
+      <code className="mr-2 font-mono font-medium">{problem.category}</code>
       {problem.message}
     </p>
   );

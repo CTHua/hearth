@@ -113,7 +113,7 @@ function RemoveText({ name, kept }: RemoveTextProps) {
         Remove <span className="font-medium">{name}</span> from {TEAM_FILE}.
       </p>
       {kept !== "" && (
-        <p className="text-neutral-600">
+        <p className="text-muted">
           The checkout at <code className="font-mono text-xs">{kept}</code> is not touched; delete it yourself if you
           no longer need it.
         </p>
