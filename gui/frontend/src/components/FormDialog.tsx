@@ -59,7 +59,7 @@ export default function FormDialog({
         </>
       }
     >
-      {note !== undefined && <p className="text-xs text-neutral-500">{note}</p>}
+      {note !== undefined && <p className="text-xs text-muted">{note}</p>}
       <form id={formId} onSubmit={submit} className="space-y-2">
         <fieldset disabled={pending} className="space-y-2">
           {children}

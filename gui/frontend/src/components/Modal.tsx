@@ -61,17 +61,17 @@ export default function Modal({ title, onClose, dismissible = true, children, fo
       aria-labelledby={titleId}
       onCancel={onCancel}
       onClose={onNativeClose}
-      className={`m-auto max-h-[85vh] w-full overflow-hidden rounded-lg border border-neutral-200 bg-white p-0 text-[13px] text-neutral-800 shadow-xl backdrop:bg-neutral-900/30 ${
+      className={`m-auto max-h-[85vh] w-full overflow-hidden rounded-3xl border border-line bg-raised p-0 text-[13.5px] text-ink shadow-2xl shadow-shadow backdrop:bg-scrim ${
         wide ? "max-w-2xl" : "max-w-md"
       }`}
     >
       <div className="flex max-h-[85vh] flex-col">
-        <h1 id={titleId} className="border-b border-neutral-200 px-4 py-3 text-[14px] font-semibold text-neutral-900">
+        <h1 id={titleId} className="px-6 pb-2 pt-5 font-display text-[19px] font-semibold tracking-tight text-ink">
           {title}
         </h1>
-        <div className="min-h-0 flex-1 space-y-3 overflow-y-auto px-4 py-3 select-text">{children}</div>
+        <div className="min-h-0 flex-1 space-y-3 overflow-y-auto px-6 pb-5 pt-2 select-text">{children}</div>
         {footer !== undefined && (
-          <div className="flex items-center justify-end gap-2 border-t border-neutral-200 bg-neutral-50 px-4 py-2.5">
+          <div className="flex items-center justify-end gap-2 border-t border-line bg-surface px-6 py-3.5">
             {footer}
           </div>
         )}

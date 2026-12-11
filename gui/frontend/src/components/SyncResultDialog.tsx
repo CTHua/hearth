@@ -62,7 +62,7 @@ function PlanChanged({ left, canForce }: { left: number; canForce: boolean }) {
   const paths = `${left} path${left === 1 ? "" : "s"}`;
   const next = canForce ? "; Force again to review the new list." : ".";
   return (
-    <div role="status" className="space-y-1 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-amber-900">
+    <div role="status" className="space-y-1 rounded-md border border-sync/25 bg-sync-bg px-3 py-2 text-sync">
       <p className="font-medium">The list changed since you confirmed it. Nothing was forced.</p>
       <p>
         {left > 0
@@ -83,7 +83,7 @@ function ForceRan({ status }: { status: string }) {
       ? "Some confirmed paths may have changed; the run was then cancelled."
       : "Some confirmed paths may have changed; see the failures below.";
   return (
-    <div role="status" className="space-y-1 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-amber-900">
+    <div role="status" className="space-y-1 rounded-md border border-sync/25 bg-sync-bg px-3 py-2 text-sync">
       <p className="font-medium">Force ran.</p>
       <p>{detail}</p>
     </div>
@@ -96,7 +96,7 @@ function ForceRan({ status }: { status: string }) {
  */
 function ForceBlocked({ reason, notForced }: { reason: string; notForced: boolean }) {
   return (
-    <div role="status" className="space-y-1 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-amber-900">
+    <div role="status" className="space-y-1 rounded-md border border-sync/25 bg-sync-bg px-3 py-2 text-sync">
       <p className="font-medium">
         {notForced ? "Nothing was forced: Force is not available for this result." : "Force is not available for this result."}
       </p>
@@ -154,13 +154,13 @@ export default function SyncResultDialog({
         <PlanChanged left={(result.forceTargets ?? []).length} canForce={onForce !== undefined} />
       )}
       {onSyncAgain !== undefined && (
-        <p className="text-neutral-600">
+        <p className="text-muted">
           This result is from an earlier run. Sync again to see what Force would change now.
         </p>
       )}
       <p>
         <span className="font-medium">{done.length}</span> done · <span className="font-medium">{skipped.length}</span>{" "}
-        skipped · <span className={failures.length > 0 ? "font-medium text-red-700" : "font-medium"}>{failures.length}</span>{" "}
+        skipped · <span className={failures.length > 0 ? "font-medium text-bad" : "font-medium"}>{failures.length}</span>{" "}
         failed
       </p>
       {failures.length > 0 && (
@@ -172,7 +172,7 @@ export default function SyncResultDialog({
               cells: [
                 // Short names such as .mcp.json stay on one line; a long path still wraps.
                 <span className="inline-block min-w-24 break-all font-medium">{failure.name}</span>,
-                <code className="font-mono text-[11px] font-semibold text-red-700">{failure.category}</code>,
+                <code className="font-mono text-[11px] font-semibold text-bad">{failure.category}</code>,
                 // Store paths and git commands have no break points; wrap them anywhere.
                 <span className="whitespace-pre-wrap [overflow-wrap:anywhere]">{failure.message}</span>,
               ],
@@ -182,7 +182,7 @@ export default function SyncResultDialog({
       )}
       {warnings.length > 0 && (
         <Section title="Warnings" aside={warnings.length}>
-          <ul className="space-y-1 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-amber-900">
+          <ul className="space-y-1 rounded-md border border-sync/25 bg-sync-bg px-3 py-2 text-sync">
             {warnings.map((warning, i) => (
               <li key={i} className="whitespace-pre-wrap break-words">
                 {warning}
@@ -203,7 +203,7 @@ export default function SyncResultDialog({
       )}
       {result.snapshotProblem !== null && (
         <div className="space-y-1">
-          <p className="text-xs text-neutral-500">The folder could not be read again after the sync:</p>
+          <p className="text-xs text-muted">The folder could not be read again after the sync:</p>
           <ProblemBanner problem={result.snapshotProblem} tone="warn" />
         </div>
       )}

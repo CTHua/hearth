@@ -3,22 +3,40 @@ import type { ReactNode } from "react";
 import ChangeMark from "./ChangeMark";
 import ChoiceBadge from "./ChoiceBadge";
 import DataTable from "./DataTable";
-import type { DataRow } from "./DataTable";
+import HealthBar from "./HealthBar";
+import ItemCard, { CardList, GroupCard } from "./ItemCard";
+import JobButton from "./JobButton";
 import MineSettings from "./MineSettings";
 import Muted from "./Muted";
 import WriteProblem from "./WriteProblem";
 import Section from "./Section";
-import StatusBadge from "./StatusBadge";
 import Toggle from "./Toggle";
-import { setMCP, setRepoChoice, setSkills, setSubagent } from "../lib/api";
+import {
+  JOB_CLONE,
+  JOB_FIX_REMOTE,
+  setMCP,
+  setRepoChoice,
+  setSkills,
+  setSubagent,
+  startClone,
+  startFixRemote,
+} from "../lib/api";
 import type { FolderSnapshot, HomeSnapshot, MineSkill, Outcome } from "../lib/api";
 import { useApp, useFolder } from "../lib/folder-context";
 import { usageProblem } from "../lib/form-text";
+import { classify, countHealth, mineHealth, needsLook } from "../lib/health";
+import type { HealthInput } from "../lib/health";
+import { MINE_SECTION } from "../lib/sections";
 import { groupChange, groupInvalidMessage, groupSkills } from "../lib/skill-groups";
 import { useAction } from "../lib/use-action";
 
 const BUILTIN_SOURCE = "builtin";
 const STALE_SOURCE = "-";
+// checkout.RemoteMismatch: origin points elsewhere; Fix remote repairs it.
+const STATUS_REMOTE_MISMATCH = "remote-mismatch";
+// checkout.Missing: a chosen repo without a checkout, which Clone creates.
+const STATUS_MISSING = "missing";
+const NOTHING_TO_LOOK_AT = "Nothing needs a look here.";
 
 // internal/tui/model.go msgBuiltin and msgSubagentInvalid.
 const MSG_BUILTIN = "the built-in skill is installed whenever an agent is chosen; it cannot be toggled";
@@ -29,79 +47,105 @@ type Where = "settings" | "repos" | "skills" | "mcp" | "subagents";
 
 export interface MineTabProps {
   home: HomeSnapshot;
-}
-
-function detailCell(detail: string, invalid = ""): ReactNode {
-  return (
-    <span className="flex flex-col gap-0.5">
-      {detail !== "" && <Muted>{detail}</Muted>}
-      {invalid !== "" && <span className="break-all text-red-700">{invalid}</span>}
-    </span>
-  );
+  /** Show only the items that need a look; counts and group switches still use every item. */
+  problemsOnly: boolean;
+  onProblemsOnly: (on: boolean) => void;
 }
 
 type Choose = (where: Where, call: (root: string) => Promise<Outcome<FolderSnapshot>>, unsynced: boolean) => void;
 
-function skillRows(skills: MineSkill[], busy: boolean, choose: Choose, refuse: (where: Where, message: string) => void): DataRow[] {
-  return groupSkills(skills).map((line) => {
-    if (line.kind === "group") {
-      const on = line.members.filter((member) => member.selected).length;
-      const total = line.members.length;
-      const toggle = () => {
-        const change = groupChange(line.members, (member) => member.selected);
-        if (change === null) {
-          refuse("skills", groupInvalidMessage(line.group));
-          return;
+function skillHealth(skill: MineSkill): HealthInput {
+  return { status: skill.status, detail: skill.detail, builtin: skill.source === BUILTIN_SOURCE };
+}
+
+/** The empty line of a section: its own when it has no items, the filter's when none needs a look. */
+function emptyLine(total: number, shown: number, none: ReactNode): ReactNode | null {
+  if (total === 0) return none;
+  return shown === 0 ? NOTHING_TO_LOOK_AT : null;
+}
+
+interface SkillCardsProps {
+  skills: MineSkill[];
+  busy: boolean;
+  problemsOnly: boolean;
+  choose: Choose;
+  refuse: (where: Where, message: string) => void;
+}
+
+function SkillCards({ skills, busy, problemsOnly, choose, refuse }: SkillCardsProps) {
+  const visible = (skill: MineSkill) => !problemsOnly || needsLook(classify(skillHealth(skill)));
+  const card = (skill: MineSkill, member: boolean) => {
+    const builtin = skill.source === BUILTIN_SOURCE;
+    return (
+      <ItemCard
+        key={`skill:${skill.group}:${skill.name}`}
+        status={skill.status}
+        health={classify(skillHealth(skill))}
+        name={skill.name}
+        sub={skill.source || STALE_SOURCE}
+        detail={skill.detail}
+        invalid={skill.invalid}
+        member={member}
+        control={
+          builtin ? (
+            <span title={MSG_BUILTIN}>
+              <ChoiceBadge on builtin />
+            </span>
+          ) : (
+            <Toggle
+              checked={skill.selected}
+              label={`Use skill ${skill.name}`}
+              disabled={busy}
+              onChange={(next) => choose("skills", (root) => setSkills(root, [skill.name], next), true)}
+            />
+          )
         }
-        choose("skills", (root) => setSkills(root, change.names, change.on), true);
-      };
-      return {
-        key: `group:${line.group}`,
-        variant: "group",
-        cells: [
+      />
+    );
+  };
+  const cards = groupSkills(skills).flatMap((line) => {
+    if (line.kind === "skill") {
+      // Members are drawn inside their group's card.
+      if (line.grouped || !visible(line.skill)) return [];
+      return [card(line.skill, false)];
+    }
+    const shown = line.members.filter(visible);
+    if (shown.length === 0) return [];
+    // The switch and its names come from every member, whatever the filter hides.
+    const on = line.members.filter((member) => member.selected).length;
+    const total = line.members.length;
+    const toggle = () => {
+      const change = groupChange(line.members, (member) => member.selected);
+      if (change === null) {
+        refuse("skills", groupInvalidMessage(line.group));
+        return;
+      }
+      choose("skills", (root) => setSkills(root, change.names, change.on), true);
+    };
+    return [
+      <GroupCard
+        key={`group:${line.group}`}
+        name={line.group}
+        on={on}
+        total={total}
+        control={
           <Toggle
             checked={on === total && total > 0}
             mixed={on > 0 && on < total}
             label={`Use group ${line.group}`}
             disabled={busy}
             onChange={toggle}
-          />,
-          <span className="font-medium">
-            {line.group} <span className="font-normal text-neutral-500">({on}/{total})</span>
-          </span>,
-          <Muted>external</Muted>,
-          null,
-          null,
-        ],
-      };
-    }
-    const skill = line.skill;
-    const builtin = skill.source === BUILTIN_SOURCE;
-    return {
-      key: `skill:${skill.group}:${skill.name}`,
-      cells: [
-        builtin ? (
-          <span title={MSG_BUILTIN}>
-            <ChoiceBadge on builtin />
-          </span>
-        ) : (
-          <Toggle
-            checked={skill.selected}
-            label={`Use skill ${skill.name}`}
-            disabled={busy}
-            onChange={(next) => choose("skills", (root) => setSkills(root, [skill.name], next), true)}
           />
-        ),
-        <span className={line.grouped ? "pl-4" : ""}>{skill.name}</span>,
-        <Muted>{skill.source || STALE_SOURCE}</Muted>,
-        <StatusBadge status={skill.status} />,
-        detailCell(skill.detail, skill.invalid),
-      ],
-    };
+        }
+      >
+        {shown.map((member) => card(member, true))}
+      </GroupCard>,
+    ];
   });
+  return <CardList empty={emptyLine(skills.length, cards.length, "No skills.")}>{cards}</CardList>;
 }
 
-export default function MineTab({ home }: MineTabProps) {
+export default function MineTab({ home, problemsOnly, onProblemsOnly }: MineTabProps) {
   const folder = useFolder();
   const app = useApp();
   const action = useAction();
@@ -114,8 +158,15 @@ export default function MineTab({ home }: MineTabProps) {
   const skills = mine.skills ?? [];
   const servers = mine.mcp ?? [];
   const subagents = mine.subagents ?? [];
-  const teamRepos = home.team.repos ?? [];
   const busy = action.pending;
+  const health = mineHealth(mine);
+  const counts = countHealth([...health.repos, ...health.skills, ...health.mcp, ...health.subagents]);
+  const keep = (item: HealthInput) => !problemsOnly || needsLook(classify(item));
+  const shownRepos = repos.filter((_, i) => keep(health.repos[i]));
+  const shownServers = servers.filter((_, i) => keep(health.mcp[i]));
+  const shownSubagents = subagents.filter((_, i) => keep(health.subagents[i]));
+  // Like the TUI's c: Clone takes every chosen repo without a checkout at once.
+  const cloneable = repos.some((repo) => repo.selected && repo.status === STATUS_MISSING);
 
   const write = (call: (root: string) => Promise<Outcome<FolderSnapshot>>, unsynced: boolean) =>
     app.holdClose(async () => {
@@ -140,13 +191,17 @@ export default function MineTab({ home }: MineTabProps) {
   };
 
   return (
-    <div className="space-y-6">
-      <MineSettings mine={mine} busy={busy} choose={(call, unsynced) => choose("settings", call, unsynced)} />
-      {problemAt("settings")}
+    <div className="space-y-7">
+      <HealthBar counts={counts} problemsOnly={problemsOnly} onProblemsOnly={onProblemsOnly} />
+
+      <section id={MINE_SECTION.settings} className="scroll-mt-4 space-y-2.5">
+        <MineSettings mine={mine} busy={busy} choose={(call, unsynced) => choose("settings", call, unsynced)} />
+        {problemAt("settings")}
+      </section>
 
       {warnings.length > 0 && (
-        <Section title="Warnings" aside={warnings.length}>
-          <ul className="space-y-1 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-amber-900">
+        <Section id={MINE_SECTION.warnings} title="Warnings" aside={warnings.length}>
+          <ul className="space-y-1 rounded-2xl border border-sync/25 bg-sync-bg px-4 py-3 text-sync">
             {warnings.map((warning, i) => (
               <li key={i} className="break-words">
                 {warning}
@@ -157,7 +212,7 @@ export default function MineTab({ home }: MineTabProps) {
       )}
 
       {changes.length > 0 && (
-        <Section title="Team changes" aside="hearth.toml differs from HEAD; commit and open a PR">
+        <Section id={MINE_SECTION.changes} title="Team changes" aside="hearth.toml differs from HEAD; commit and open a PR">
           <DataTable
             headers={["Change", "Table", "Name"]}
             rows={changes.map((change) => ({
@@ -168,74 +223,96 @@ export default function MineTab({ home }: MineTabProps) {
         </Section>
       )}
 
-      <Section title="Repos" aside={repos.length}>
+      <Section
+        id={MINE_SECTION.repos}
+        title="Repos"
+        aside={repos.length}
+        action={
+          cloneable ? (
+            <JobButton small kind={JOB_CLONE} path={folder.root} start={() => startClone(folder.root)} runningLabel="Cloning…">
+              Clone chosen repos
+            </JobButton>
+          ) : undefined
+        }
+      >
         {problemAt("repos")}
-        <DataTable
-          headers={["", "Repo", "Path", "Status", "Detail"]}
-          empty={teamRepos.length === 0 ? "No repos in hearth.toml." : undefined}
-          rows={repos.map((repo) => ({
-            key: repo.name,
-            cells: [
-              <Toggle
-                checked={repo.selected}
-                label={`Use repo ${repo.name}`}
-                disabled={busy}
-                onChange={(next) => choose("repos", (root) => setRepoChoice(root, repo.name, next), true)}
-              />,
-              repo.name,
-              <Muted mono>{repo.path}</Muted>,
-              <StatusBadge status={repo.status} />,
-              detailCell(repo.detail),
-            ],
-          }))}
-        />
+        <CardList empty={emptyLine(repos.length, shownRepos.length, "No repos in hearth.toml.")}>
+          {shownRepos.map((repo) => (
+            <ItemCard
+              key={repo.name}
+              status={repo.status}
+              health={classify({ status: repo.status, detail: repo.detail })}
+              name={repo.name}
+              sub={repo.path}
+              detail={repo.detail}
+              actions={
+                repo.status === STATUS_REMOTE_MISMATCH ? (
+                  <JobButton
+                    small
+                    kind={JOB_FIX_REMOTE}
+                    path={folder.root}
+                    target={repo.name}
+                    start={() => startFixRemote(folder.root, repo.name)}
+                    runningLabel="Fixing…"
+                    ariaLabel={`Fix remote of ${repo.name}`}
+                  >
+                    Fix remote
+                  </JobButton>
+                ) : undefined
+              }
+              control={
+                <Toggle
+                  checked={repo.selected}
+                  label={`Use repo ${repo.name}`}
+                  disabled={busy}
+                  onChange={(next) => choose("repos", (root) => setRepoChoice(root, repo.name, next), true)}
+                />
+              }
+            />
+          ))}
+        </CardList>
       </Section>
 
-      <Section title="Skills" aside={skills.length}>
+      <Section id={MINE_SECTION.skills} title="Skills" aside={skills.length}>
         {problemAt("skills")}
-        <DataTable
-          headers={["", "Skill", "Source", "Status", "Detail"]}
-          empty="No skills."
-          rows={skillRows(skills, busy, choose, refuse)}
-        />
+        <SkillCards skills={skills} busy={busy} problemsOnly={problemsOnly} choose={choose} refuse={refuse} />
       </Section>
 
-      <Section title="MCP servers" aside={servers.length}>
+      <Section id={MINE_SECTION.mcp} title="MCP servers" aside={servers.length}>
         {problemAt("mcp")}
-        <DataTable
-          headers={["", "MCP server", "Transport", "Status", "Detail"]}
-          empty="No MCP servers in hearth.toml."
-          rows={servers.map((server) => {
+        <CardList empty={emptyLine(servers.length, shownServers.length, "No MCP servers in hearth.toml.")}>
+          {shownServers.map((server) => {
             // A stale choice counts as on: switching it removes it.
             const on = server.selected || server.stale;
-            return {
-              key: server.name,
-              cells: [
-                <span className="flex items-center gap-1.5">
+            return (
+              <ItemCard
+                key={server.name}
+                status={server.status}
+                health={classify({ status: server.status, detail: server.detail, stale: server.stale })}
+                name={server.name}
+                sub={server.stale ? STALE_SOURCE : server.transport}
+                badges={server.stale ? <ChoiceBadge on stale /> : undefined}
+                detail={server.detail}
+                control={
                   <Toggle
                     checked={on}
                     label={`Use MCP server ${server.name}`}
                     disabled={busy}
                     onChange={() => choose("mcp", (root) => setMCP(root, server.name, !on), true)}
                   />
-                  {server.stale && <ChoiceBadge on stale />}
-                </span>,
-                server.name,
-                <Muted>{server.stale ? STALE_SOURCE : server.transport}</Muted>,
-                <StatusBadge status={server.status} />,
-                detailCell(server.detail),
-              ],
-            };
+                }
+              />
+            );
           })}
-        />
+        </CardList>
       </Section>
 
-      <Section title="Subagents" aside={subagents.length}>
+      <Section id={MINE_SECTION.subagents} title="Subagents" aside={subagents.length}>
         {problemAt("subagents")}
-        <DataTable
-          headers={["", "Subagent", "Status", "Detail"]}
-          empty="No subagents; the team adds one as subagents/<name>.md."
-          rows={subagents.map((agent) => {
+        <CardList
+          empty={emptyLine(subagents.length, shownSubagents.length, "No subagents; the team adds one as subagents/<name>.md.")}
+        >
+          {shownSubagents.map((agent) => {
             const on = agent.selected || agent.stale;
             const toggle = () => {
               // Like the TUI: an invalid one that is not chosen cannot be turned on.
@@ -245,21 +322,20 @@ export default function MineTab({ home }: MineTabProps) {
               }
               choose("subagents", (root) => setSubagent(root, agent.name, !on), true);
             };
-            return {
-              key: agent.name,
-              cells: [
-                <span className="flex items-center gap-1.5">
-                  <Toggle checked={on} label={`Use subagent ${agent.name}`} disabled={busy} onChange={toggle} />
-                  {agent.stale && <ChoiceBadge on stale />}
-                </span>,
-                agent.name,
-                <StatusBadge status={agent.status} />,
+            return (
+              <ItemCard
+                key={agent.name}
+                status={agent.status}
+                health={classify({ status: agent.status, detail: agent.detail, stale: agent.stale })}
+                name={agent.name}
+                badges={agent.stale ? <ChoiceBadge on stale /> : undefined}
                 // FullDetail on the Go side already includes the invalid reason.
-                detailCell(agent.detail),
-              ],
-            };
+                detail={agent.detail}
+                control={<Toggle checked={on} label={`Use subagent ${agent.name}`} disabled={busy} onChange={toggle} />}
+              />
+            );
           })}
-        />
+        </CardList>
       </Section>
     </div>
   );

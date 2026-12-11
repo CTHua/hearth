@@ -1,42 +1,41 @@
 import { useState } from "react";
-import type { ReactNode } from "react";
+import type { ReactElement, ReactNode } from "react";
 import Badge from "./Badge";
 import Button from "./Button";
-import DataTable from "./DataTable";
-import type { DataRow } from "./DataTable";
 import FieldDialog from "./FieldDialog";
-import Muted from "./Muted";
+import HealthBar from "./HealthBar";
+import ItemCard, { CardList, GroupCard } from "./ItemCard";
+import Section from "./Section";
 import WriteProblem from "./WriteProblem";
-import StatusBadge from "./StatusBadge";
 import Toggle from "./Toggle";
 import { pinProjectSkill, setProjectSkills, unpinProjectSkill } from "../lib/api";
 import type { FolderSnapshot, Outcome, ProjectSkill, ProjectSnapshot } from "../lib/api";
 import { useApp, useFolder } from "../lib/folder-context";
 import { shortSha } from "../lib/format";
+import { useModifiedCheckouts } from "../lib/job-context";
 import { usageProblem } from "../lib/form-text";
+import { classify, countHealth, needsLook } from "../lib/health";
+import { PROJECT_SECTION } from "../lib/sections";
+import { projectSkillHealth } from "../lib/view-health";
 import { groupChange, groupInvalidMessage, groupSkills } from "../lib/skill-groups";
 import { useAction } from "../lib/use-action";
 
+const NOTHING_TO_LOOK_AT = "Nothing needs a look here.";
+
 export interface ProjectViewProps {
   project: ProjectSnapshot;
+  /** Show only the skills that need a look; counts and group switches still use every skill. */
+  problemsOnly: boolean;
+  onProblemsOnly: (on: boolean) => void;
 }
 
-/** Handlers the rows call; pins apply to whole catalog entries (a group or an ungrouped skill). */
+/** Handlers the cards call; pins apply to whole catalog entries (a group or an ungrouped skill). */
 interface RowActions {
   busy: boolean;
   setSkills: (names: string[], on: boolean) => void;
   refuse: (message: string) => void;
   pin: (entry: string) => void;
   unpin: (entry: string) => void;
-}
-
-function detailCell(skill: ProjectSkill): ReactNode {
-  return (
-    <span className="flex flex-col gap-0.5">
-      {skill.detail !== "" && <Muted>{skill.detail}</Muted>}
-      {skill.invalid !== "" && <span className="break-all text-red-700">{skill.invalid}</span>}
-    </span>
-  );
 }
 
 function pinButtons(entry: string, pinned: boolean, actions: RowActions): ReactNode {
@@ -61,78 +60,101 @@ function pinButtons(entry: string, pinned: boolean, actions: RowActions): ReactN
   );
 }
 
-function rows(skills: ProjectSkill[], actions: RowActions): DataRow[] {
-  return groupSkills(skills).map((line) => {
-    if (line.kind === "group") {
-      const on = line.members.filter((member) => member.enabled).length;
-      const total = line.members.length;
-      const toggle = () => {
-        const change = groupChange(line.members, (member) => member.enabled);
-        if (change === null) {
-          actions.refuse(groupInvalidMessage(line.group));
-          return;
-        }
-        actions.setSkills(change.names, change.on);
-      };
-      const pinned = line.members.some((member) => member.projectPin);
-      return {
-        key: `group:${line.group}`,
-        variant: "group",
-        cells: [
+function skillCard(
+  skill: ProjectSkill,
+  member: boolean,
+  modified: ReadonlyMap<string, string>,
+  actions: RowActions,
+): ReactElement {
+  const health = projectSkillHealth(skill, modified);
+  return (
+    <ItemCard
+      key={`skill:${skill.group}:${skill.name}`}
+      status={skill.status}
+      health={classify(health)}
+      name={skill.name}
+      sub={<span title={skill.commit}>{shortSha(skill.commit)}</span>}
+      badges={skill.projectPin ? <Badge tone="accent">project pin</Badge> : undefined}
+      // The last sync's failure for a hand-modified checkout, else the row's own detail.
+      detail={health.detail}
+      invalid={skill.invalid}
+      member={member}
+      // A member's pin is its group's.
+      actions={member ? undefined : pinButtons(skill.name, skill.projectPin, actions)}
+      control={
+        <Toggle
+          checked={skill.enabled}
+          label={`Use skill ${skill.name}`}
+          disabled={actions.busy}
+          onChange={(next) => actions.setSkills([skill.name], next)}
+        />
+      }
+    />
+  );
+}
+
+function cards(
+  skills: ProjectSkill[],
+  problemsOnly: boolean,
+  modified: ReadonlyMap<string, string>,
+  actions: RowActions,
+): ReactElement[] {
+  const visible = (skill: ProjectSkill) => !problemsOnly || needsLook(classify(projectSkillHealth(skill, modified)));
+  return groupSkills(skills).flatMap((line) => {
+    if (line.kind === "skill") {
+      // Members are drawn inside their group's card.
+      if (line.grouped || !visible(line.skill)) return [];
+      return [skillCard(line.skill, false, modified, actions)];
+    }
+    const shown = line.members.filter(visible);
+    if (shown.length === 0) return [];
+    // The switch and its names come from every member, whatever the filter hides.
+    const on = line.members.filter((member) => member.enabled).length;
+    const total = line.members.length;
+    const toggle = () => {
+      const change = groupChange(line.members, (member) => member.enabled);
+      if (change === null) {
+        actions.refuse(groupInvalidMessage(line.group));
+        return;
+      }
+      actions.setSkills(change.names, change.on);
+    };
+    const pinned = line.members.some((member) => member.projectPin);
+    return [
+      <GroupCard
+        key={`group:${line.group}`}
+        name={line.group}
+        on={on}
+        total={total}
+        actions={pinButtons(line.group, pinned, actions)}
+        control={
           <Toggle
             checked={on === total && total > 0}
             mixed={on > 0 && on < total}
             label={`Use group ${line.group}`}
             disabled={actions.busy}
             onChange={toggle}
-          />,
-          <span className="font-medium">
-            {line.group} <span className="font-normal text-neutral-500">({on}/{total})</span>
-          </span>,
-          null,
-          null,
-          null,
-          pinButtons(line.group, pinned, actions),
-        ],
-      };
-    }
-    const skill = line.skill;
-    return {
-      key: `skill:${skill.group}:${skill.name}`,
-      cells: [
-        <Toggle
-          checked={skill.enabled}
-          label={`Use skill ${skill.name}`}
-          disabled={actions.busy}
-          onChange={(next) => actions.setSkills([skill.name], next)}
-        />,
-        <span className={line.grouped ? "pl-4" : ""}>{skill.name}</span>,
-        <span className="flex items-center gap-1.5 whitespace-nowrap">
-          <code className="font-mono text-xs text-neutral-600" title={skill.commit}>
-            {shortSha(skill.commit)}
-          </code>
-          {skill.projectPin && <Badge tone="accent">project pin</Badge>}
-        </span>,
-        <StatusBadge status={skill.status} />,
-        detailCell(skill),
-        // A member's pin is its group's.
-        line.grouped ? null : pinButtons(skill.name, skill.projectPin, actions),
-      ],
-    };
+          />
+        }
+      >
+        {shown.map((member) => skillCard(member, true, modified, actions))}
+      </GroupCard>,
+    ];
   });
 }
 
-export default function ProjectView({ project }: ProjectViewProps) {
+export default function ProjectView({ project, problemsOnly, onProblemsOnly }: ProjectViewProps) {
   const folder = useFolder();
   const app = useApp();
   const action = useAction();
   const [refusal, setRefusal] = useState<string | null>(null);
   const [pinning, setPinning] = useState<string | null>(null);
+  const modified = useModifiedCheckouts(folder.root);
   const skills = project.skills ?? [];
   const agents = project.agents ?? [];
   const on = skills.filter((skill) => skill.enabled).length;
 
-  // The first write registers the worktree, so the sidebar is read again.
+  // The first write registers the worktree, so the folder list is read again.
   // A write saved without a refreshed view gets the same from reportSaved.
   const saved = (snapshot: FolderSnapshot) => {
     folder.apply(snapshot);
@@ -159,47 +181,59 @@ export default function ProjectView({ project }: ProjectViewProps) {
     unpin: (entry) => write((root) => unpinProjectSkill(root, entry), false),
   };
   const problem = refusal !== null ? usageProblem(refusal) : action.problem;
+  const shown = cards(skills, problemsOnly, modified, actions);
 
   return (
-    <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-5 py-4">
-      <div className="grid grid-cols-[max-content_1fr] items-center gap-x-6 gap-y-2 rounded-md border border-neutral-200 bg-white px-4 py-3">
-        <span className="text-xs font-medium uppercase tracking-wide text-neutral-500">Project</span>
-        <span className="break-all font-mono text-xs">{project.key}</span>
-        {project.root !== project.key && (
-          <>
-            <span className="text-xs font-medium uppercase tracking-wide text-neutral-500">Worktree</span>
-            <span className="break-all font-mono text-xs">{project.root}</span>
-          </>
-        )}
-        <span className="text-xs font-medium uppercase tracking-wide text-neutral-500">Agents</span>
-        <span className="flex flex-wrap items-center gap-1.5">
-          {agents.length === 0 ? (
-            <span className="text-neutral-500">none</span>
-          ) : (
-            agents.map((agent) => (
-              <Badge key={agent} tone="accent">
-                {agent}
-              </Badge>
-            ))
+    <div className="min-h-0 flex-1 space-y-7 overflow-y-auto px-8 py-4">
+      {skills.length > 0 && (
+        <HealthBar
+          counts={countHealth(skills.map((skill) => projectSkillHealth(skill, modified)))}
+          problemsOnly={problemsOnly}
+          onProblemsOnly={onProblemsOnly}
+        />
+      )}
+      <section id={PROJECT_SECTION.project} className="scroll-mt-4 space-y-2.5">
+        <div className="grid grid-cols-[max-content_1fr] items-center gap-x-6 gap-y-2 rounded-2xl border border-line bg-raised px-5 py-4">
+          <span className="text-xs font-medium uppercase tracking-wide text-muted">Project</span>
+          <span className="break-all font-mono text-xs">{project.key}</span>
+          {project.root !== project.key && (
+            <>
+              <span className="text-xs font-medium uppercase tracking-wide text-muted">Worktree</span>
+              <span className="break-all font-mono text-xs">{project.root}</span>
+            </>
           )}
-          <span className="text-xs text-neutral-500">
-            · {on}/{skills.length} enabled
+          <span className="text-xs font-medium uppercase tracking-wide text-muted">Agents</span>
+          <span className="flex flex-wrap items-center gap-1.5">
+            {agents.length === 0 ? (
+              <span className="text-muted">none</span>
+            ) : (
+              agents.map((agent) => (
+                <Badge key={agent} tone="accent">
+                  {agent}
+                </Badge>
+              ))
+            )}
+            <span className="text-xs text-muted">
+              · {on}/{skills.length} enabled
+            </span>
           </span>
-        </span>
-      </div>
-      {project.agentsSet && agents.length === 0 && (
-        <p className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-amber-900">
-          agents = []: sync makes no links; skills can still be turned on or off.
-        </p>
-      )}
-      {problem !== null && <WriteProblem problem={problem} />}
-      {skills.length === 0 ? (
-        <p className="rounded-md border border-dashed border-neutral-200 px-3 py-6 text-center text-neutral-500">
-          {project.emptyHint}
-        </p>
-      ) : (
-        <DataTable headers={["", "Skill", "Commit", "Status", "Detail", "Pin"]} rows={rows(skills, actions)} />
-      )}
+        </div>
+        {project.agentsSet && agents.length === 0 && (
+          <p className="rounded-2xl border border-sync/25 bg-sync-bg px-4 py-3 text-sync">
+            agents = []: sync makes no links; skills can still be turned on or off.
+          </p>
+        )}
+      </section>
+      <Section id={PROJECT_SECTION.skills} title="Skills" aside={skills.length}>
+        {problem !== null && <WriteProblem problem={problem} />}
+        {skills.length === 0 ? (
+          <p className="rounded-2xl border border-dashed border-line-2 px-4 py-6 text-center text-muted">
+            {project.emptyHint}
+          </p>
+        ) : (
+          <CardList empty={shown.length === 0 ? NOTHING_TO_LOOK_AT : null}>{shown}</CardList>
+        )}
+      </Section>
       {pinning !== null && (
         <FieldDialog
           title={`Pin ${pinning} in this project`}
