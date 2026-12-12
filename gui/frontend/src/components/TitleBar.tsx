@@ -128,7 +128,8 @@ export default function TitleBar({ tabs, active, unsynced, onActivate, onClose, 
           />
         ))}
       </nav>
-      <div className="no-drag mb-2.5 shrink-0">
+      {/* mb-1 centres the 32px buttons on the 40px bottom-aligned tabs. */}
+      <div className="no-drag mb-1 shrink-0">
         <button
           ref={plus}
           type="button"
@@ -145,7 +146,7 @@ export default function TitleBar({ tabs, active, unsynced, onActivate, onClose, 
           {warn && <span aria-hidden className="absolute -right-1 -top-1 size-2.5 rounded-full bg-bad-bar ring-2 ring-band" />}
         </button>
       </div>
-      <div className="no-drag mb-2.5 ml-auto shrink-0">
+      <div className="no-drag mb-1 ml-auto shrink-0">
         <button
           type="button"
           onClick={onActions}
