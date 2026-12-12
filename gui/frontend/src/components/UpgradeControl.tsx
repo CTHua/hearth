@@ -3,6 +3,7 @@ import Button from "./Button";
 import ConfirmDialog from "./ConfirmDialog";
 import { upgrade } from "../lib/api";
 import type { Problem, UpgradeChange, UpgradeResult } from "../lib/api";
+import { COMMAND_GROUPS, useCommands } from "../lib/command-context";
 import { useApp } from "../lib/folder-context";
 import { usageProblem } from "../lib/form-text";
 import { settleWrite } from "../lib/use-action";
@@ -22,6 +23,11 @@ export default function UpgradeControl({ path, changes, onUpgraded }: UpgradeCon
   const app = useApp();
   // The list in the open dialog, which is what the backend checks before writing.
   const [shown, setShown] = useState<UpgradeChange[] | null>(null);
+  const review = () => setShown(changes);
+  useCommands(
+    "upgrade",
+    changes.length === 0 ? [] : [{ id: "upgrade", title: "Upgrade…", group: COMMAND_GROUPS.actions, write: true, run: review }],
+  );
   if (changes.length === 0) return null;
 
   const confirm = async (): Promise<Problem | null> => {
@@ -37,7 +43,7 @@ export default function UpgradeControl({ path, changes, onUpgraded }: UpgradeCon
 
   return (
     <>
-      <Button write onClick={() => setShown(changes)}>Upgrade…</Button>
+      <Button write onClick={review}>Upgrade…</Button>
       {shown !== null && (
         <ConfirmDialog
           title="Upgrade this Home Repo?"

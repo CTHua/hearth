@@ -2,6 +2,7 @@ import { useId } from "react";
 import JobButton from "./JobButton";
 import { JOB_DETECT, setAgent, setProtocol, startDetectProtocol } from "../lib/api";
 import type { FolderSnapshot, Mine, Outcome } from "../lib/api";
+import { COMMAND_GROUPS } from "../lib/command-context";
 import { useFolder } from "../lib/folder-context";
 import { useJobBusy } from "../lib/job-context";
 
@@ -56,6 +57,7 @@ export default function MineSettings({ mine, busy: writing, choose }: MineSettin
           path={folder.root}
           start={() => startDetectProtocol(folder.root)}
           runningLabel="Detecting…"
+          command={{ id: "detect", title: "Detect protocol", group: COMMAND_GROUPS.actions }}
         >
           Detect
         </JobButton>

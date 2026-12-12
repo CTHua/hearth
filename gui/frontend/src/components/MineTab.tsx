@@ -22,6 +22,7 @@ import {
   startFixRemote,
 } from "../lib/api";
 import type { FolderSnapshot, HomeSnapshot, MineSkill, Outcome } from "../lib/api";
+import { COMMAND_GROUPS } from "../lib/command-context";
 import { useApp, useFolder } from "../lib/folder-context";
 import { usageProblem } from "../lib/form-text";
 import { classify, countHealth, mineHealth, needsLook } from "../lib/health";
@@ -229,7 +230,14 @@ export default function MineTab({ home, problemsOnly, onProblemsOnly }: MineTabP
         aside={repos.length}
         action={
           cloneable ? (
-            <JobButton small kind={JOB_CLONE} path={folder.root} start={() => startClone(folder.root)} runningLabel="Cloning…">
+            <JobButton
+              small
+              kind={JOB_CLONE}
+              path={folder.root}
+              start={() => startClone(folder.root)}
+              runningLabel="Cloning…"
+              command={{ id: "clone", title: "Clone chosen repos", group: COMMAND_GROUPS.actions }}
+            >
               Clone chosen repos
             </JobButton>
           ) : undefined

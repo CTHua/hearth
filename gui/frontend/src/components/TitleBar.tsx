@@ -1,11 +1,12 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import type { ReactNode } from "react";
+import type { MouseEvent as ReactMouseEvent, ReactNode } from "react";
 import FolderMenu, { menuHasProblems } from "./FolderMenu";
 import type { FolderMenuProps } from "./FolderMenu";
 import { CloseIcon, LaptopIcon, PlusIcon } from "./Icons";
 import { baseName } from "../lib/format";
 import { MACHINE_TAB } from "../lib/open-tabs";
 import type { OpenTabs } from "../lib/open-tabs";
+import { shortcutLabel } from "../lib/shortcuts";
 
 export interface TitleBarProps {
   tabs: OpenTabs;
@@ -19,15 +20,32 @@ export interface TitleBarProps {
   /** The "+" menu opened; the parent may read the folder list again. */
   onMenuOpen: () => void;
   menu: FolderMenuProps;
+  /** Opens the command palette. */
+  onActions: () => void;
+  /** The command palette is open: the "+" menu closes so a single Esc closes the palette. */
+  paletteOpen: boolean;
 }
 
 // The macOS traffic lights sit over the left end of this bar (hidden-inset title bar in gui/main.go).
-const LIGHTS_INSET = "pl-[78px]";
+const LIGHTS_INSET = "pl-[92px]";
 const MENU_WIDTH = 380;
 const EDGE = 8;
 
+/*
+ * A press on the draggable part of the bar hands the gesture to the native window drag, so the
+ * web view never sees the mouseup and keeps extending a text selection into the page.
+ * user-select: none on the bar does not stop that; cancelling the press's default does.
+ * The Wails runtime arms the drag in its own capture listener and ignores defaultPrevented.
+ */
+function preventDragSelection(event: ReactMouseEvent<HTMLElement>): void {
+  if (event.button !== 0 || !(event.target instanceof Element)) return;
+  if (getComputedStyle(event.target).getPropertyValue("--wails-draggable").trim() === "drag") {
+    event.preventDefault();
+  }
+}
+
 /** The window's title bar: tabs for This machine and each open folder, and the "+" folder menu. */
-export default function TitleBar({ tabs, active, unsynced, onActivate, onClose, onMenuOpen, menu }: TitleBarProps) {
+export default function TitleBar({ tabs, active, unsynced, onActivate, onClose, onMenuOpen, menu, onActions, paletteOpen }: TitleBarProps) {
   const [open, setOpen] = useState(false);
   const [at, setAt] = useState({ left: 0, top: 0 });
   const plus = useRef<HTMLButtonElement>(null);
@@ -46,6 +64,14 @@ export default function TitleBar({ tabs, active, unsynced, onActivate, onClose, 
     // Keyboard users land in the menu; Esc brings them back to "+".
     popup.current?.querySelector<HTMLButtonElement>("button:not(:disabled)")?.focus();
   }, [open]);
+
+  // The palette opened over the "+" menu (⌘K or Actions): close the menu and
+  // put focus on "+". A layout effect, and the title bar renders before the
+  // palette, so this runs before the palette's Modal records "+" as the
+  // element to give focus back to.
+  useLayoutEffect(() => {
+    if (paletteOpen && open) close(true);
+  }, [paletteOpen, open]);
 
   useEffect(() => {
     if (!open) return;
@@ -82,7 +108,10 @@ export default function TitleBar({ tabs, active, unsynced, onActivate, onClose, 
 
   const warn = menuHasProblems(menu);
   return (
-    <header className={`drag-region flex h-[52px] shrink-0 items-end gap-2 bg-band pr-4 text-band-ink ${LIGHTS_INSET}`}>
+    <header
+      className={`drag-region flex h-[52px] shrink-0 items-end gap-2 bg-band pr-4 text-band-ink ${LIGHTS_INSET}`}
+      onMouseDown={preventDragSelection}
+    >
       <nav aria-label="Open folders" className="flex min-w-0 items-end gap-1 overflow-x-auto [scrollbar-width:none]">
         <Tab label="This machine" title="This machine" active={active === MACHINE_TAB} onActivate={() => onActivate(MACHINE_TAB)}>
           <LaptopIcon size={15} />
@@ -99,7 +128,8 @@ export default function TitleBar({ tabs, active, unsynced, onActivate, onClose, 
           />
         ))}
       </nav>
-      <div className="no-drag mb-2.5 shrink-0">
+      {/* mb-1 centres the 32px buttons on the 40px bottom-aligned tabs. */}
+      <div className="no-drag mb-1 shrink-0">
         <button
           ref={plus}
           type="button"
@@ -114,6 +144,18 @@ export default function TitleBar({ tabs, active, unsynced, onActivate, onClose, 
         >
           <PlusIcon size={15} />
           {warn && <span aria-hidden className="absolute -right-1 -top-1 size-2.5 rounded-full bg-bad-bar ring-2 ring-band" />}
+        </button>
+      </div>
+      <div className="no-drag mb-1 ml-auto shrink-0">
+        <button
+          type="button"
+          onClick={onActions}
+          aria-haspopup="dialog"
+          aria-keyshortcuts="Meta+K"
+          className="flex h-8 items-center gap-2 rounded-[10px] border border-band-muted/60 px-3 text-[13px] font-medium text-band-ink hover:bg-band-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-band-ink"
+        >
+          Actions
+          <kbd className="font-mono text-[12px] text-band-muted">{shortcutLabel("palette")}</kbd>
         </button>
       </div>
       {open && (
