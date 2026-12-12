@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import type { ReactNode } from "react";
+import type { MouseEvent as ReactMouseEvent, ReactNode } from "react";
 import FolderMenu, { menuHasProblems } from "./FolderMenu";
 import type { FolderMenuProps } from "./FolderMenu";
 import { CloseIcon, LaptopIcon, PlusIcon } from "./Icons";
@@ -27,9 +27,22 @@ export interface TitleBarProps {
 }
 
 // The macOS traffic lights sit over the left end of this bar (hidden-inset title bar in gui/main.go).
-const LIGHTS_INSET = "pl-[78px]";
+const LIGHTS_INSET = "pl-[92px]";
 const MENU_WIDTH = 380;
 const EDGE = 8;
+
+/*
+ * A press on the draggable part of the bar hands the gesture to the native window drag, so the
+ * web view never sees the mouseup and keeps extending a text selection into the page.
+ * user-select: none on the bar does not stop that; cancelling the press's default does.
+ * The Wails runtime arms the drag in its own capture listener and ignores defaultPrevented.
+ */
+function preventDragSelection(event: ReactMouseEvent<HTMLElement>): void {
+  if (event.button !== 0 || !(event.target instanceof Element)) return;
+  if (getComputedStyle(event.target).getPropertyValue("--wails-draggable").trim() === "drag") {
+    event.preventDefault();
+  }
+}
 
 /** The window's title bar: tabs for This machine and each open folder, and the "+" folder menu. */
 export default function TitleBar({ tabs, active, unsynced, onActivate, onClose, onMenuOpen, menu, onActions, paletteOpen }: TitleBarProps) {
@@ -95,7 +108,10 @@ export default function TitleBar({ tabs, active, unsynced, onActivate, onClose, 
 
   const warn = menuHasProblems(menu);
   return (
-    <header className={`drag-region flex h-[52px] shrink-0 items-end gap-2 bg-band pr-4 text-band-ink ${LIGHTS_INSET}`}>
+    <header
+      className={`drag-region flex h-[52px] shrink-0 items-end gap-2 bg-band pr-4 text-band-ink ${LIGHTS_INSET}`}
+      onMouseDown={preventDragSelection}
+    >
       <nav aria-label="Open folders" className="flex min-w-0 items-end gap-1 overflow-x-auto [scrollbar-width:none]">
         <Tab label="This machine" title="This machine" active={active === MACHINE_TAB} onActivate={() => onActivate(MACHINE_TAB)}>
           <LaptopIcon size={15} />
