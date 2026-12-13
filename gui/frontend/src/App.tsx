@@ -1,6 +1,7 @@
 import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import AppBanner from "./components/AppBanner";
 import ClosePrompt from "./components/ClosePrompt";
+import CommandPalette from "./components/CommandPalette";
 import type { UnsyncedFolder } from "./components/ClosePrompt";
 import ContentBody from "./components/ContentBody";
 import type { Content } from "./components/ContentBody";
@@ -45,13 +46,18 @@ import type {
   Problem,
   UpgradeResult,
 } from "./lib/api";
+import { COMMAND_GROUPS, CommandContext, PaletteContext, useCommands } from "./lib/command-context";
+import type { PaletteControl } from "./lib/command-context";
+import { CommandRegistry, runCommand } from "./lib/commands";
+import type { Command } from "./lib/commands";
 import { AppContext, FolderContext, MachineContext } from "./lib/folder-context";
 import type { AppActions, FolderActions, MachineActions } from "./lib/folder-context";
 import { baseName } from "./lib/format";
 import { JobContext } from "./lib/job-context";
 import { JobTracker } from "./lib/job-tracker";
-import { MACHINE_TAB, activateTab, closeTab, loadTabs, openTab, renameTab, sameRoot, saveTabs } from "./lib/open-tabs";
+import { MACHINE_TAB, activateTab, closeTab, loadTabs, openTab, renameTab, sameRoot, saveTabs, tabAt } from "./lib/open-tabs";
 import type { OpenTabs } from "./lib/open-tabs";
+import { isEditableTarget, matchShortcut, shortcutLabel } from "./lib/shortcuts";
 
 // Dispatched on window in dev mode, where no native window can be closed
 // (server mode in a browser): stands in for app:close-requested.
@@ -94,6 +100,12 @@ export default function App() {
   const [unsynced, setUnsynced] = useState<ReadonlyMap<string, string>>(new Map());
   const [closing, setClosing] = useState(false);
   const [tracker] = useState(() => new JobTracker());
+  const [registry] = useState(() => new CommandRegistry());
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  const [palette] = useState<PaletteControl>(() => ({
+    open: () => setPaletteOpen(true),
+    close: () => setPaletteOpen(false),
+  }));
   // What to commit after an upgrade changed shared files.
   const [commitHint, setCommitHint] = useState<string | null>(null);
   // A write was saved but the view could not be read again; cleared by the next read.
@@ -467,6 +479,8 @@ export default function App() {
         void closeWindow();
         return;
       }
+      // The close prompt replaces an open command palette; dialogs never stack.
+      setPaletteOpen(false);
       setClosing(true);
     };
     const onRequest = () => void requested();
@@ -477,6 +491,40 @@ export default function App() {
       window.removeEventListener(DEV_CLOSE_EVENT, onRequest);
     };
   }, [choiceWritesSettled]);
+
+  // The keyboard shortcuts (lib/shortcuts.ts). Each one runs the registered
+  // command of the control it stands for, so it does what a click does and
+  // only where that control is shown; nothing fires while any dialog is open.
+  useEffect(() => {
+    const runRegistered = (id: string) => {
+      const command = registry.list().find((item) => item.id === id);
+      if (command !== undefined) runCommand(command, tracker.isBusy(), () => {});
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.isComposing) return;
+      const match = matchShortcut(event, {
+        inEditable: isEditableTarget(document.activeElement),
+        dialogOpen: document.querySelector("dialog[open]") !== null,
+      });
+      if (match === null) return;
+      // Also for a shortcut with nothing to do here: ⌘W must never close the window, ⌘S never save the page.
+      event.preventDefault();
+      switch (match.id) {
+        case "palette":
+          palette.open();
+          return;
+        case "tab": {
+          const key = tabAt(tabsRef.current, match.position);
+          if (key !== null) activate(key);
+          return;
+        }
+        default:
+          runRegistered(match.id);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [activate, palette, registry, tracker]);
 
   const gen = generation.current;
   // What this render shows. A call started from it reports back only while
@@ -539,11 +587,51 @@ export default function App() {
   const activeTab = selection.kind === "machine" ? MACHINE_TAB : selection.tab === null ? null : tabs.active;
   const isUnsynced = (tabRoot: string) => [...unsynced.keys()].some((marked) => sameRoot(marked, tabRoot));
 
+  // The app's own palette commands; views register theirs (Sync, Add repo…, Problems only…).
+  const tabKeys = [MACHINE_TAB, ...tabs.roots];
+  const appCommands: Command[] = [
+    {
+      id: "open",
+      title: "Open folder…",
+      group: COMMAND_GROUPS.app,
+      write: false,
+      shortcut: shortcutLabel("open"),
+      run: () => void onPick(),
+    },
+    { id: "refresh", title: "Refresh", group: COMMAND_GROUPS.app, write: false, run: refresh },
+    ...tabKeys.map((key, i) => ({
+      id: `tab:${key}`,
+      title: key === MACHINE_TAB ? "This machine" : baseName(key),
+      group: COMMAND_GROUPS.tabs,
+      keywords: key === MACHINE_TAB ? [] : [key],
+      write: false,
+      shortcut: i < 9 ? `⌘${i + 1}` : undefined,
+      run: () => activate(key),
+    })),
+  ];
+  if (activeTab !== null && activeTab !== MACHINE_TAB) {
+    const shownTab = activeTab;
+    appCommands.splice(1, 0, {
+      id: "close-tab",
+      title: "Close tab",
+      group: COMMAND_GROUPS.app,
+      keywords: [shownTab],
+      write: false,
+      shortcut: shortcutLabel("close-tab"),
+      run: () => onCloseTab(shownTab),
+    });
+  }
+
   return (
     <JobContext.Provider value={tracker}>
     <AppContext.Provider value={appActions}>
+    <CommandContext.Provider value={registry}>
+    <PaletteContext.Provider value={palette}>
+    <RegisterCommands source="app" commands={appCommands} />
     <div className="flex h-screen flex-col bg-canvas text-[13.5px] text-ink antialiased select-none">
       <TitleBar
+        onActions={palette.open}
+        paletteOpen={paletteOpen}
         tabs={tabs}
         active={activeTab}
         unsynced={isUnsynced}
@@ -613,17 +701,33 @@ export default function App() {
       </div>
       <JobResults />
       {closing && <ClosePrompt folders={unsyncedFolders} onCancel={() => setClosing(false)} />}
+      {paletteOpen && <CommandPalette onClose={palette.close} />}
     </div>
+    </PaletteContext.Provider>
+    </CommandContext.Provider>
     </AppContext.Provider>
     </JobContext.Provider>
   );
+}
+
+// Registers App's own commands; App renders the provider, so its hooks cannot reach it.
+function RegisterCommands({ source, commands }: { source: string; commands: readonly Command[] }) {
+  useCommands(source, commands);
+  return null;
 }
 
 function MachineHeaderActions() {
   return (
     <>
       <PruneControl />
-      <JobButton variant="primary" kind={JOB_SYNC_ALL} path="" start={() => startSyncAll([])} runningLabel="Syncing…">
+      <JobButton
+        variant="primary"
+        kind={JOB_SYNC_ALL}
+        path=""
+        start={() => startSyncAll([])}
+        runningLabel="Syncing…"
+        command={{ id: "sync", title: "Sync all projects", group: COMMAND_GROUPS.actions, shortcut: shortcutLabel("sync") }}
+      >
         Sync all projects
       </JobButton>
     </>

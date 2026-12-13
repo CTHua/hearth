@@ -12,6 +12,7 @@ import TeamToolbar from "./TeamToolbar";
 import { addSkill, removeSkill, updateSkill } from "../lib/api";
 import type { FolderSnapshot, HomeSnapshot, TeamChange, TeamSkill } from "../lib/api";
 import { TEAM_FILE } from "../lib/brand";
+import { COMMAND_GROUPS, useCommands } from "../lib/command-context";
 import { useFolder } from "../lib/folder-context";
 import type { FolderActions } from "../lib/folder-context";
 import { shortSha } from "../lib/format";
@@ -104,11 +105,15 @@ export default function SkillsTab({ home }: SkillsTabProps) {
     if (entry.memberCount === 0) return [row];
     return [row, ...members(entry.name).map((member) => memberRow(entry.name, member, folder))];
   });
+  const add = () => setAdding(true);
+  useCommands("team-skills", [
+    { id: "add-skill", title: "Add external skill…", group: COMMAND_GROUPS.actions, write: true, run: add },
+  ]);
   return (
     <div className="space-y-4">
       <PendingChanges changes={changes} />
       <TeamToolbar>
-        <Button write onClick={() => setAdding(true)}>Add external skill…</Button>
+        <Button write onClick={add}>Add external skill…</Button>
       </TeamToolbar>
       <DataTable headers={["", "Name", "Pin", "Subdir", "URL", ""]} empty="No external skills in hearth.toml." rows={rows} />
       <p className="text-xs text-muted">

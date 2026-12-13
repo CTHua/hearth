@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 import type { ReactNode } from "react";
 import Button from "./Button";
 import type { ButtonVariant } from "./Button";
@@ -6,6 +6,8 @@ import Modal from "./Modal";
 import Spinner from "./Spinner";
 import WriteProblem from "./WriteProblem";
 import type { JobStarted, Outcome, Problem } from "../lib/api";
+import { useCommands, useMounted, usePalette } from "../lib/command-context";
+import type { Command } from "../lib/commands";
 import { useJobRunning, useJobTracker } from "../lib/job-context";
 
 export interface JobButtonProps {
@@ -21,7 +23,12 @@ export interface JobButtonProps {
   variant?: ButtonVariant;
   small?: boolean;
   ariaLabel?: string;
+  /** Lists this button in the command palette; running the command clicks it. */
+  command?: JobCommand;
 }
+
+/** How a JobButton shows in the command palette; it is always a write. */
+export type JobCommand = Pick<Command, "id" | "title" | "group" | "shortcut" | "keywords">;
 
 /** Starts a long-running action; its output goes to the panel, a refused start to a dialog. */
 export default function JobButton({
@@ -34,15 +41,23 @@ export default function JobButton({
   variant = "default",
   small = false,
   ariaLabel,
+  command,
 }: JobButtonProps) {
   const tracker = useJobTracker();
+  const palette = usePalette();
+  const mounted = useMounted();
   const running = useJobRunning([kind], path, target);
   const [problem, setProblem] = useState<Problem | null>(null);
 
   const click = async () => {
     const outcome = await tracker.start(start, { kind, path, target });
-    if (!outcome.ok) setProblem(outcome.error);
+    if (outcome.ok || !mounted()) return;
+    // The palette may have been opened again while the start call was on its way.
+    palette.close();
+    setProblem(outcome.error);
   };
+  const source = `job-button:${useId()}`;
+  useCommands(source, command === undefined ? [] : [{ ...command, write: true, run: () => void click() }]);
 
   return (
     <>

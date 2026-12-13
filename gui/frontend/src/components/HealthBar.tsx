@@ -1,6 +1,8 @@
 import { useId } from "react";
 import { HEALTH_DOT } from "./StatusChip";
+import { COMMAND_GROUPS, useCommands } from "../lib/command-context";
 import { HEALTH_LABEL, HEALTH_ORDER } from "../lib/health";
+import { shortcutLabel } from "../lib/shortcuts";
 import type { HealthCounts } from "../lib/health";
 
 export interface HealthBarProps {
@@ -13,6 +15,17 @@ export interface HealthBarProps {
 export default function HealthBar({ counts, problemsOnly, onProblemsOnly }: HealthBarProps) {
   const switchId = useId();
   const noun = counts.total === 1 ? "item needs" : "items need";
+  useCommands("health-bar", [
+    {
+      id: "problems-only",
+      title: "Problems only",
+      group: COMMAND_GROUPS.app,
+      keywords: [problemsOnly ? "on" : "off", "filter"],
+      write: false,
+      shortcut: shortcutLabel("problems-only"),
+      run: () => onProblemsOnly(!problemsOnly),
+    },
+  ]);
   return (
     <section aria-label="Health" className="rounded-2xl border border-line bg-raised px-5 py-4">
       <div className="mb-3 flex flex-wrap items-center gap-3">

@@ -9,6 +9,7 @@ import Spinner from "./Spinner";
 import WriteProblem from "./WriteProblem";
 import { JOB_PRUNE, prunePreview, startPrune } from "../lib/api";
 import type { Problem, PrunePlan } from "../lib/api";
+import { COMMAND_GROUPS, useCommands, useMounted, usePalette } from "../lib/command-context";
 import { formatBytes } from "../lib/format";
 import { useJobTracker } from "../lib/job-context";
 
@@ -21,6 +22,8 @@ type Step =
 /** Prune store: a dry run first, then a confirm listing what goes. */
 export default function PruneControl() {
   const tracker = useJobTracker();
+  const palette = usePalette();
+  const mounted = useMounted();
   const [step, setStep] = useState<Step>({ kind: "closed" });
   const [reading, setReading] = useState(false);
   // The confirm turned into a new list; ConfirmDialog's close must not end it.
@@ -29,7 +32,12 @@ export default function PruneControl() {
   const preview = async () => {
     setReading(true);
     const outcome = await prunePreview();
+    // The user left This machine while the dry run read: nothing to show here.
+    if (!mounted()) return;
     setReading(false);
+    // The palette may have been opened again while the dry run read; it
+    // closes in the same render that shows the dialog, so the two never stack.
+    palette.close();
     if (!outcome.ok) {
       setStep({ kind: "problem", problem: outcome.error });
       return;
@@ -37,6 +45,13 @@ export default function PruneControl() {
     const empty = (outcome.data.candidates ?? []).length === 0;
     setStep(empty ? { kind: "empty" } : { kind: "confirm", plan: outcome.data, changed: false });
   };
+
+  const start = () => void preview();
+  // The button is disabled while the dry run reads; the command is not listed then.
+  useCommands(
+    "prune",
+    reading ? [] : [{ id: "prune", title: "Prune store…", group: COMMAND_GROUPS.actions, write: true, run: start }],
+  );
 
   const confirm = async (plan: PrunePlan): Promise<Problem | null> => {
     const expected = plan.candidates ?? [];
@@ -62,7 +77,7 @@ export default function PruneControl() {
 
   return (
     <>
-      <Button write disabled={reading} onClick={() => void preview()}>
+      <Button write disabled={reading} onClick={start}>
         {reading ? <Spinner /> : null}
         Prune store…
       </Button>

@@ -13,6 +13,7 @@ import Section from "./Section";
 import TeamToolbar from "./TeamToolbar";
 import { addCatalogSkill, removeCatalogSkill, removeProject, updateCatalogSkill } from "../lib/api";
 import type { CatalogSkill, MachineSnapshot } from "../lib/api";
+import { COMMAND_GROUPS, useCommands } from "../lib/command-context";
 import { formatBytes, shortSha } from "../lib/format";
 import { HINT_REMOTE_HEAD, NETWORK_PENDING, NOTE_UPDATE_SKILL } from "../lib/form-text";
 import { useMachine } from "../lib/folder-context";
@@ -101,11 +102,15 @@ export default function MachineView({ machine: snapshot }: MachineViewProps) {
     machine.apply(next);
     machine.refreshFolders();
   };
+  const add = () => setAdding(true);
+  useCommands("machine-catalog", [
+    { id: "add-catalog-skill", title: "Add catalog skill…", group: COMMAND_GROUPS.actions, write: true, run: add },
+  ]);
   return (
     <div className="min-h-0 flex-1 space-y-6 overflow-y-auto px-8 py-4">
       <Section id={MACHINE_SECTION.catalog} title="Catalog" aside={`${catalog.length} · defaults for new projects`}>
         <TeamToolbar>
-          <Button write onClick={() => setAdding(true)}>Add skill…</Button>
+          <Button write onClick={add}>Add skill…</Button>
         </TeamToolbar>
         <DataTable
           headers={["", "Skill", "Group", "Pin", ""]}

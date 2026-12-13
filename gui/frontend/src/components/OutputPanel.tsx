@@ -20,10 +20,13 @@ import {
 } from "../lib/api";
 import type { JobResult, Problem } from "../lib/api";
 import { requestCancel } from "../lib/cancel";
+import { COMMAND_GROUPS, useCommands, useMounted, usePalette } from "../lib/command-context";
+import type { Command } from "../lib/commands";
 import { forceOffer } from "../lib/force-offer";
 import { baseName } from "../lib/format";
 import { useJobTracker, useJobView } from "../lib/job-context";
 import type { JobView } from "../lib/job-tracker";
+import { shortcutLabel } from "../lib/shortcuts";
 
 const KIND_LABELS: Record<string, string> = {
   [JOB_CLONE]: "Clone",
@@ -149,6 +152,22 @@ function CancelButton({ view }: { view: JobView }) {
     const failed = await requestCancel(tracker, view.jobId);
     setProblem(failed);
   };
+  // Not a write: it must work while the job runs. Gone while cancelling, like the button.
+  useCommands(
+    "output-cancel",
+    view.cancelling
+      ? []
+      : [
+          {
+            id: "cancel",
+            title: "Cancel job",
+            group: COMMAND_GROUPS.app,
+            write: false,
+            shortcut: shortcutLabel("cancel"),
+            run: () => void cancel(),
+          },
+        ],
+  );
 
   return (
     <>
@@ -182,6 +201,8 @@ interface ResultActionsProps {
 // fresh; once a job or a write has run since, Sync again plans afresh.
 function ResultActions({ view, result }: ResultActionsProps) {
   const tracker = useJobTracker();
+  const palette = usePalette();
+  const mounted = useMounted();
   const [problem, setProblem] = useState<Problem | null>(null);
   const offer = forceOffer(result, view.fresh);
 
@@ -189,23 +210,42 @@ function ResultActions({ view, result }: ResultActionsProps) {
     setProblem(null);
     const { kind, path } = result;
     const outcome = await tracker.start(() => startSyncJob(kind, path, []), { kind, path });
-    if (!outcome.ok) setProblem(outcome.error);
+    if (outcome.ok || !mounted()) return;
+    // The palette may have been opened again while the start call was on its way.
+    palette.close();
+    setProblem(outcome.error);
   };
+  const force = () => tracker.showResult(result, "force");
+  const again = () => void syncAgain();
+  const viewResult = () => tracker.showResult(result);
+
+  // The same actions as the buttons below, listed only while each is shown.
+  const commands: Command[] = [];
+  if (offer?.kind === "force") {
+    commands.push({ id: "force", title: "Force…", group: COMMAND_GROUPS.actions, write: true, run: force });
+  }
+  if (offer?.kind === "sync-again") {
+    commands.push({ id: "sync-again", title: "Sync again", group: COMMAND_GROUPS.actions, write: true, run: again });
+  }
+  if (result.sync !== null) {
+    commands.push({ id: "view-result", title: "View result", group: COMMAND_GROUPS.actions, write: false, run: viewResult });
+  }
+  useCommands("output-result", commands);
 
   return (
     <>
       {offer?.kind === "force" && (
-        <Button small variant="danger" write onClick={() => tracker.showResult(result, "force")}>
+        <Button small variant="danger" write onClick={force}>
           Force…
         </Button>
       )}
       {offer?.kind === "sync-again" && (
-        <Button small write onClick={() => void syncAgain()}>
+        <Button small write onClick={again}>
           Sync again
         </Button>
       )}
       {result.sync !== null && (
-        <Button small onClick={() => tracker.showResult(result)}>
+        <Button small onClick={viewResult}>
           View result
         </Button>
       )}

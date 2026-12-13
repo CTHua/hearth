@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import type { Content } from "./ContentBody";
 import type { HomeTab } from "./HomeView";
+import ShortcutHints from "./ShortcutHints";
 import { HEALTH_DOT } from "./StatusChip";
 import { MODE_HOME, MODE_PROJECT } from "../lib/api";
 import type { HomeSnapshot, MachineSnapshot, ProjectSnapshot } from "../lib/api";
@@ -132,7 +133,7 @@ export default function SectionIndex({ content, tab, onTab }: SectionIndexProps)
 
   const groups = groupsOf(content, modified);
   return (
-    <nav aria-label="Sections" className="app-index min-h-0 overflow-y-auto border-r border-line px-3 py-6">
+    <nav aria-label="Sections" className="app-index flex min-h-0 flex-col overflow-y-auto border-r border-line px-3 py-6">
       {groups.map((group) => (
         <div key={group.title} className="mb-5">
           <h2 className="mx-2 mb-1.5 text-[12.5px] font-semibold text-muted">{group.title}</h2>
@@ -164,6 +165,7 @@ export default function SectionIndex({ content, tab, onTab }: SectionIndexProps)
           </ul>
         </div>
       ))}
+      <ShortcutHints />
     </nav>
   );
 }

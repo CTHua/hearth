@@ -10,6 +10,7 @@ import TeamToolbar from "./TeamToolbar";
 import { removeMCP } from "../lib/api";
 import type { HomeSnapshot, TeamMCP } from "../lib/api";
 import { TEAM_FILE } from "../lib/brand";
+import { COMMAND_GROUPS, useCommands } from "../lib/command-context";
 import { useFolder } from "../lib/folder-context";
 import { changeKind } from "../lib/team-changes";
 
@@ -31,11 +32,13 @@ export default function McpTab({ home }: McpTabProps) {
   const [adding, setAdding] = useState(false);
   const servers = home.team.mcp ?? [];
   const changes = home.changes ?? [];
+  const add = () => setAdding(true);
+  useCommands("team-mcp", [{ id: "add-mcp", title: "Add MCP server…", group: COMMAND_GROUPS.actions, write: true, run: add }]);
   return (
     <div className="space-y-4">
       <PendingChanges changes={changes} />
       <TeamToolbar>
-        <Button write onClick={() => setAdding(true)}>Add MCP server…</Button>
+        <Button write onClick={add}>Add MCP server…</Button>
       </TeamToolbar>
       <DataTable
         headers={["", "Name", "Transport", "Command / URL", "Env", ""]}
