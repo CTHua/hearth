@@ -105,7 +105,7 @@ function PlanBody({ plan, changed }: { plan: PrunePlan; changed: boolean }) {
           ],
         }))}
       />
-      <p className="text-neutral-600">
+      <p className="text-muted">
         {candidates.length} {candidates.length === 1 ? "checkout" : "checkouts"} · {formatBytes(plan.totalBytes)} in
         total
       </p>

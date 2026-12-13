@@ -1,17 +1,18 @@
 import { Fragment, useCallback, useEffect, useRef, useState } from "react";
+import AppBanner from "./components/AppBanner";
 import ClosePrompt from "./components/ClosePrompt";
 import type { UnsyncedFolder } from "./components/ClosePrompt";
 import ContentBody from "./components/ContentBody";
 import type { Content } from "./components/ContentBody";
 import ContentHeader from "./components/ContentHeader";
-import EmptyState from "./components/EmptyState";
 import type { HomeTab } from "./components/HomeView";
 import JobButton from "./components/JobButton";
 import JobResults from "./components/JobResults";
 import OutputPanel from "./components/OutputPanel";
 import PruneControl from "./components/PruneControl";
-import Sidebar from "./components/Sidebar";
+import SectionIndex from "./components/SectionIndex";
 import SyncControl from "./components/SyncControl";
+import TitleBar from "./components/TitleBar";
 import UpgradeControl from "./components/UpgradeControl";
 import {
   CATEGORY_LOCKED,
@@ -49,30 +50,47 @@ import type { AppActions, FolderActions, MachineActions } from "./lib/folder-con
 import { baseName } from "./lib/format";
 import { JobContext } from "./lib/job-context";
 import { JobTracker } from "./lib/job-tracker";
+import { MACHINE_TAB, activateTab, closeTab, loadTabs, openTab, renameTab, sameRoot, saveTabs } from "./lib/open-tabs";
+import type { OpenTabs } from "./lib/open-tabs";
 
 // Dispatched on window in dev mode, where no native window can be closed
 // (server mode in a browser): stands in for app:close-requested.
 const DEV_CLOSE_EVENT = "dev:close-requested";
 
-type Selection = { kind: "folder"; path: string } | { kind: "machine" };
+/**
+ * What the main area shows. tab is the folder tab it is shown under: null
+ * while a folder that has no tab yet is being opened; the read's root decides
+ * its tab, so a subdirectory of an open repo lands on that repo's tab.
+ */
+type Selection = { kind: "folder"; path: string; tab: string | null } | { kind: "machine" };
 
 // "open" records the folder in the recent list; "read" only reads it again.
 type LoadHow = "open" | "read";
 
+function tabSelection(key: string): Selection {
+  return key === MACHINE_TAB ? { kind: "machine" } : { kind: "folder", path: key, tab: key };
+}
+
 export default function App() {
+  const [tabs, setTabsState] = useState<OpenTabs>(() => loadTabs(() => localStorage));
   const [folders, setFolders] = useState<Folder[]>([]);
-  const [sidebarProblem, setSidebarProblem] = useState<Problem | null>(null);
-  const [selection, setSelection] = useState<Selection | null>(null);
+  // The folder list could not be read, or a recent row could not be removed; shown in the "+" menu.
+  const [menuProblem, setMenuProblem] = useState<Problem | null>(null);
+  // A folder could not be picked or opened; shown under the title bar.
+  const [bannerProblem, setBannerProblem] = useState<Problem | null>(null);
+  const [selection, setSelection] = useState<Selection>(() => tabSelection(tabs.active));
   const [content, setContent] = useState<Content | null>(null);
   const [loading, setLoading] = useState(false);
   const [tab, setTab] = useState<HomeTab>("mine");
+  // Problems only on Mine or in a personal project; each folder shown starts with it off.
+  const [problemsOnly, setProblemsOnly] = useState(false);
   // The last successful open could not update the recent list.
   const [historyProblem, setHistoryProblem] = useState<Problem | null>(null);
   // Registered projects that could not be listed; the other rows still show.
   const [listProblems, setListProblems] = useState<Problem[]>([]);
   // Folder roots with saved choices that no successful sync has applied, and
   // each one's mode for syncing it before close. Kept for the session only,
-  // like the TUI's.
+  // like the TUI's. Closing a tab keeps its mark.
   const [unsynced, setUnsynced] = useState<ReadonlyMap<string, string>>(new Map());
   const [closing, setClosing] = useState(false);
   const [tracker] = useState(() => new JobTracker());
@@ -87,21 +105,36 @@ export default function App() {
   // Bumped on every selection; a write's snapshot is shown only when the
   // selection it was made for is still the current one.
   const generation = useRef(0);
-  const selectionRef = useRef<Selection | null>(null);
+  const selectionRef = useRef<Selection>(selection);
   // contentKey of what the main area shows; writes from another key are dropped.
   const shownKey = useRef("");
   // The root the shown folder view knows, for Refresh; "" when it knows none.
   const readRoot = useRef("");
   const loadingRef = useRef(false);
+  // The tabs as of the last change, for callbacks that run between renders.
+  const tabsRef = useRef<OpenTabs>(tabs);
+  // select, for load to fall back to the active tab; set once select exists.
+  const selectRef = useRef<(target: Selection, how: LoadHow) => void>(() => {});
+
+  const setTabs = useCallback((update: (current: OpenTabs) => OpenTabs) => {
+    const next = update(tabsRef.current);
+    if (next === tabsRef.current) return;
+    tabsRef.current = next;
+    setTabsState(next);
+  }, []);
+
+  useEffect(() => {
+    saveTabs(() => localStorage, tabs);
+  }, [tabs]);
 
   const refreshFolders = useCallback(async () => {
     const outcome = await listFolders();
     if (outcome.ok) {
       setFolders(outcome.data.folders);
       setListProblems(outcome.data.problems);
-      setSidebarProblem(null);
+      setMenuProblem(null);
     } else {
-      setSidebarProblem(outcome.error);
+      setMenuProblem(outcome.error);
     }
   }, []);
 
@@ -125,6 +158,21 @@ export default function App() {
     [display],
   );
 
+  // Puts the shown folder under the tab of root: opens it for a folder that
+  // had none, renames a tab whose folder now reads at another root.
+  const placeTab = useCallback(
+    (target: Selection, root: string) => {
+      if (target.kind !== "folder") return;
+      const from = target.tab;
+      if (from !== null && sameRoot(from, root)) return;
+      setTabs((current) => (from === null ? openTab(current, root) : renameTab(current, from, root)));
+      const next: Selection = { kind: "folder", path: target.path, tab: root };
+      selectionRef.current = next;
+      setSelection(next);
+    },
+    [setTabs],
+  );
+
   const load = useCallback(
     async (target: Selection, how: LoadHow) => {
       const id = ++seq.current;
@@ -142,7 +190,7 @@ export default function App() {
           outcome = await readFolder(target.path);
         }
         // A successful open changed the recent list even when the user has
-        // moved on, so the sidebar and the history warning follow every one;
+        // moved on, so the menu and the history warning follow every one;
         // the sequence number only decides which snapshot the main area shows.
         if (outcome.ok) {
           setHistoryProblem(outcome.data.historyProblem);
@@ -155,14 +203,27 @@ export default function App() {
       if (id !== seq.current) return;
       loadingRef.current = false;
       setLoading(false);
+      if (target.kind === "folder") {
+        // A folder that could not be read and names no root gets no tab: the
+        // banner says why, and the active tab is shown again.
+        if (next.kind === "error" && next.root === "" && target.tab === null) {
+          setBannerProblem(next.error);
+          selectRef.current(tabSelection(tabsRef.current.active), "read");
+          return;
+        }
+        const root = knownRoot(next);
+        if (root !== "") placeTab(target, root);
+      }
       // This read replaces the view the saved write could not refresh.
       display(next);
     },
-    [display, refreshFolders],
+    [display, placeTab, refreshFolders],
   );
 
+  // how is "open" only for a folder picked from the "+" menu or the folder
+  // dialog; switching, closing and restoring tabs only read.
   const select = useCallback(
-    (target: Selection) => {
+    (target: Selection, how: LoadHow) => {
       generation.current++;
       selectionRef.current = target;
       setSelection(target);
@@ -173,19 +234,31 @@ export default function App() {
       setCommitHint(null);
       setSavedProblem(null);
       setTab("mine");
-      void load(target, "open");
+      setProblemsOnly(false);
+      void load(target, how);
     },
     [load],
   );
 
+  useEffect(() => {
+    selectRef.current = select;
+  }, [select]);
+
   const refresh = useCallback(() => {
     const current = selectionRef.current;
-    if (current === null) return;
     // A folder is read again at the root its view knows, not the subdirectory
     // that was opened, which may be gone (for example after a branch switch).
-    const target: Selection = current.kind === "folder" && readRoot.current !== "" ? { kind: "folder", path: readRoot.current } : current;
+    const target: Selection =
+      current.kind === "folder" && readRoot.current !== ""
+        ? { kind: "folder", path: readRoot.current, tab: current.tab }
+        : current;
     void load(target, "read");
   }, [load]);
+
+  // The tabs saved at the last run: show the active one.
+  useEffect(() => {
+    select(tabSelection(tabsRef.current.active), "read");
+  }, [select]);
 
   useEffect(() => {
     void refreshFolders();
@@ -201,26 +274,66 @@ export default function App() {
     return () => window.removeEventListener("focus", onFocus);
   }, [refresh, refreshFolders]);
 
+  const activate = useCallback(
+    (key: string) => {
+      setTabs((current) => activateTab(current, key));
+      select(tabSelection(key), "read");
+    },
+    [select, setTabs],
+  );
+
+  // Opens a folder from the menu or the folder dialog: an open tab of that
+  // root is activated; any other path is read first, and its root decides the tab.
+  const openPath = useCallback(
+    (path: string) => {
+      setBannerProblem(null);
+      const open = tabsRef.current.roots.find((root) => sameRoot(root, path));
+      if (open !== undefined) {
+        // Opened on purpose: it goes back on the recent list, unlike a tab click.
+        setTabs((current) => activateTab(current, open));
+        select(tabSelection(open), "open");
+        return;
+      }
+      select({ kind: "folder", path, tab: null }, "open");
+    },
+    [select, setTabs],
+  );
+
+  // Closes the tab only: the recent list and the unsynced marks stay.
+  const onCloseTab = useCallback(
+    (root: string) => {
+      const next = closeTab(tabsRef.current, root);
+      setTabs(() => next);
+      const current = selectionRef.current;
+      if (current.kind === "folder" && current.tab !== null && sameRoot(current.tab, root)) {
+        select(tabSelection(next.active), "read");
+      }
+    },
+    [select, setTabs],
+  );
+
   const onPick = useCallback(async () => {
     const outcome = await pickFolder();
     if (!outcome.ok) {
-      setSidebarProblem(outcome.error);
+      setBannerProblem(outcome.error);
       return;
     }
     if (outcome.data === "") return; // cancelled
-    select({ kind: "folder", path: outcome.data });
-  }, [select]);
+    openPath(outcome.data);
+  }, [openPath]);
 
   const onRemove = useCallback(
     async (path: string) => {
       const outcome = await removeRecent(path);
       if (!outcome.ok) {
-        setSidebarProblem(outcome.error);
+        setMenuProblem(outcome.error);
         return;
       }
+      // A write: the last result's summary and Force… no longer apply.
+      tracker.expireFresh();
       await refreshFolders();
     },
-    [refreshFolders],
+    [refreshFolders, tracker],
   );
 
   const onTab = useCallback(
@@ -293,7 +406,7 @@ export default function App() {
         return;
       }
       // Selected, not shown: its first read may still be on its way.
-      const onMachine = selectionRef.current?.kind === "machine";
+      const onMachine = selectionRef.current.kind === "machine";
       if (result.machine !== null && onMachine) {
         show(generation.current, { kind: "machine", snapshot: result.machine });
         return;
@@ -314,15 +427,15 @@ export default function App() {
       const sync = result.sync;
       // Clone and Fix remote also carry a sync result; they apply no choice.
       if (sync?.status === SYNC_OK && (result.kind === JOB_SYNC_HOME || result.kind === JOB_SYNC_PROJECT)) {
-        markSynced((root) => samePath(root, result.path));
+        markSynced((root) => sameRoot(root, result.path));
       }
       // Sync all projects names each worktree it synced, also when others
       // failed or the run was cancelled after it.
       if (result.kind === JOB_SYNC_ALL && sync !== null) {
         const synced = (sync.done ?? []).filter((item) => item.kind === ITEM_PROJECT).map((item) => item.name);
-        markSynced((root) => synced.some((path) => samePath(root, path)));
+        markSynced((root) => synced.some((path) => sameRoot(root, path)));
       }
-      // A sync can register a project or change what the sidebar shows of it.
+      // A sync can register a project or change what the menu shows of it.
       void refreshFolders();
       showJobResult(result);
     },
@@ -376,8 +489,12 @@ export default function App() {
     if (stillShown()) show(gen, next);
   };
   const onUpgraded = (result: UpgradeResult) => {
+    // The upgrade went through whatever is shown now: Force targets may be out of date.
+    tracker.expireFresh();
     if (!stillShown()) return;
     show(gen, { kind: "folder", snapshot: result.snapshot });
+    // Upgraded from the error view of a subdirectory or a renamed tab: the tab follows the root.
+    placeTab(selectionRef.current, result.snapshot.root);
     // Any shared file the upgrade rewrote (the team file, AGENTS.md, .gitignore) needs a commit.
     if (result.commitHint !== "") setCommitHint(result.commitHint);
   };
@@ -385,9 +502,11 @@ export default function App() {
     refresh,
     holdClose,
     reportSaved: (problem: Problem) => {
+      // Saved: the write went through even though the view could not be read again.
+      tracker.expireFresh();
       if (!stillShown()) return;
       setSavedProblem(problem);
-      // The write may have registered a project; the sidebar can still be read.
+      // The write may have registered a project; the menu can still be read.
       void refreshFolders();
     },
   };
@@ -398,7 +517,10 @@ export default function App() {
       ? null
       : {
           root,
-          apply: (snapshot: FolderSnapshot) => showHere({ kind: "folder", snapshot }),
+          apply: (snapshot: FolderSnapshot) => {
+            tracker.expireFresh();
+            showHere({ kind: "folder", snapshot });
+          },
           markUnsynced: () => markUnsynced(root, mode),
           refreshFolders: () => void refreshFolders(),
         };
@@ -407,30 +529,41 @@ export default function App() {
     mode: folderMode,
   }));
   const machineActions: MachineActions = {
-    apply: (snapshot: MachineSnapshot) => showHere({ kind: "machine", snapshot }),
+    apply: (snapshot: MachineSnapshot) => {
+      tracker.expireFresh();
+      showHere({ kind: "machine", snapshot });
+    },
     refreshFolders: () => void refreshFolders(),
   };
+  // No tab is highlighted while a folder without one is being opened.
+  const activeTab = selection.kind === "machine" ? MACHINE_TAB : selection.tab === null ? null : tabs.active;
+  const isUnsynced = (tabRoot: string) => [...unsynced.keys()].some((marked) => sameRoot(marked, tabRoot));
 
   return (
     <JobContext.Provider value={tracker}>
     <AppContext.Provider value={appActions}>
-    <div className="flex h-screen bg-neutral-50 text-[13px] text-neutral-800 antialiased select-none">
-      <Sidebar
-        folders={folders}
-        activePath={selection?.kind === "folder" ? selection.path : null}
-        machineActive={selection?.kind === "machine"}
-        problem={sidebarProblem}
-        historyProblem={historyProblem}
-        listProblems={listProblems}
-        onPick={() => void onPick()}
-        onOpen={(path) => select({ kind: "folder", path })}
-        onRemove={(path) => void onRemove(path)}
-        onMachine={() => select({ kind: "machine" })}
+    <div className="flex h-screen flex-col bg-canvas text-[13.5px] text-ink antialiased select-none">
+      <TitleBar
+        tabs={tabs}
+        active={activeTab}
+        unsynced={isUnsynced}
+        onActivate={activate}
+        onClose={onCloseTab}
+        onMenuOpen={() => void refreshFolders()}
+        menu={{
+          folders,
+          problem: menuProblem,
+          historyProblem,
+          listProblems,
+          onOpen: openPath,
+          onRemove: (path) => void onRemove(path),
+          onPick: () => void onPick(),
+        }}
       />
-      <main className="flex min-w-0 flex-1 flex-col select-text">
-        {selection === null ? (
-          <EmptyState title="No folder open">Open a Home Repo or a project folder, or pick one from the list.</EmptyState>
-        ) : (
+      {bannerProblem !== null && <AppBanner problem={bannerProblem} onDismiss={() => setBannerProblem(null)} />}
+      <div className="app-body min-h-0 flex-1">
+        <SectionIndex content={content} tab={tab} onTab={onTab} />
+        <main className="app-content flex min-h-0 min-w-0 flex-col select-text">
           <MachineContext.Provider value={machineActions}>
             <FolderContext.Provider value={folderActions}>
               <ContentHeader
@@ -464,6 +597,8 @@ export default function App() {
                 path={selection.kind === "folder" ? selection.path : null}
                 tab={tab}
                 onTab={onTab}
+                problemsOnly={problemsOnly}
+                onProblemsOnly={setProblemsOnly}
                 unsynced={root !== null && unsynced.has(root)}
                 commitHint={commitHint}
                 onDismissHint={() => setCommitHint(null)}
@@ -473,9 +608,9 @@ export default function App() {
               />
             </FolderContext.Provider>
           </MachineContext.Provider>
-        )}
+        </main>
         <OutputPanel />
-      </main>
+      </div>
       <JobResults />
       {closing && <ClosePrompt folders={unsyncedFolders} onCancel={() => setClosing(false)} />}
     </div>
@@ -502,12 +637,6 @@ function toContent<T>(outcome: Outcome<T>, wrap: (data: T) => Content): Content 
 function folderContent(outcome: FolderOutcome): Content {
   if (outcome.ok) return { kind: "folder", snapshot: outcome.data };
   return { kind: "error", error: outcome.error, upgradeChanges: outcome.upgradeChanges, root: outcome.root };
-}
-
-// Marks are keyed by the backend's folder root and sync all reports the
-// registered worktree root; both come from git, so only a trailing slash can differ.
-function samePath(a: string, b: string): boolean {
-  return a.replace(/[\\/]+$/, "") === b.replace(/[\\/]+$/, "");
 }
 
 /** Which root and mode a view acts on; a change remounts every form and dialog. */

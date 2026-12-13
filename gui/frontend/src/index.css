@@ -1,1 +1,254 @@
 @import "tailwindcss";
+
+/* Fonts ship with the app (see assets/fonts/OFL.txt): it must look the same offline. */
+@font-face {
+  font-family: "Funnel Display";
+  src: url("./assets/fonts/funnel-display-latin.woff2") format("woff2");
+  font-weight: 400 700;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Funnel Sans";
+  src: url("./assets/fonts/funnel-sans-latin.woff2") format("woff2");
+  font-weight: 400 700;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "DM Mono";
+  src: url("./assets/fonts/dm-mono-400-latin.woff2") format("woff2");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "DM Mono";
+  src: url("./assets/fonts/dm-mono-500-latin.woff2") format("woff2");
+  font-weight: 500;
+  font-style: normal;
+  font-display: swap;
+}
+
+/* Oak and stone (light). Every colour in the app comes from these. */
+:root {
+  color-scheme: light;
+  --canvas: #e9e3d9;
+  --surface: #f7f3ec;
+  --raised: #fffcf7;
+  --sunken: #ddd5c8;
+  --band: #33251b;
+  --band-2: #47362a;
+  --band-ink: #f4ebdf;
+  --band-muted: #c9b8a6;
+  --ink: #251a13;
+  --muted: #64564a;
+  --line: rgb(37 26 19 / 0.13);
+  --line-2: rgb(37 26 19 / 0.26);
+  --accent: #a83c0b;
+  --accent-hover: #8f3309;
+  --accent-ink: #fffaf3;
+  --accent-soft: #f3d9c7;
+  --ok: #33612d;
+  --ok-bg: #dbe6cf;
+  --ok-bar: #6f9a5e;
+  --bad: #a12c14;
+  --bad-bg: #f5d8cc;
+  --bad-bar: #d0532f;
+  --bad-ink: #fffaf3;
+  --sync: #7a4e00;
+  --sync-bg: #f1e0b6;
+  --sync-bar: #e0a83a;
+  --edit: #28557a;
+  --edit-bg: #d6e3ee;
+  --edit-bar: #5c8db5;
+  --off: #5c4f44;
+  --off-bg: #e2dbd0;
+  --off-bar: #b3a798;
+  --knob: #fffcf7;
+  --term-bg: #251a13;
+  --term-ink: #f4ebdf;
+  --term-muted: #c3b19f;
+  --term-err: #ffa086;
+  --term-ok: #b8d7a6;
+  --term-line: rgb(244 235 223 / 0.2);
+  --scrim: rgb(37 26 19 / 0.45);
+  --shadow: rgb(37 26 19 / 0.18);
+}
+
+/* Hearth night (dark), picked by the system setting; no switch in the app. */
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --canvas: #1e1713;
+    --surface: #271e19;
+    --raised: #30251f;
+    --sunken: #17110e;
+    --band: #120d0a;
+    --band-2: #241b16;
+    --band-ink: #f4ebdf;
+    --band-muted: #b9a896;
+    --ink: #f4ebdf;
+    --muted: #bba996;
+    --line: rgb(244 235 223 / 0.12);
+    --line-2: rgb(244 235 223 / 0.24);
+    --accent: #f4a53a;
+    --accent-hover: #f7b866;
+    --accent-ink: #1e1713;
+    --accent-soft: #3b2a16;
+    --ok: #a9cf96;
+    --ok-bg: #25311f;
+    --ok-bar: #7fae6a;
+    --bad: #ff967a;
+    --bad-bg: #3e2019;
+    --bad-bar: #e0623d;
+    --bad-ink: #1e1713;
+    --sync: #f2c76a;
+    --sync-bg: #372b13;
+    --sync-bar: #e0a83a;
+    --edit: #95c4e4;
+    --edit-bg: #1c2c38;
+    --edit-bar: #5c8db5;
+    --off: #bba996;
+    --off-bg: #2e241e;
+    --off-bar: #6e6054;
+    --knob: #f4ebdf;
+    --term-bg: #120d0a;
+    --term-ink: #f4ebdf;
+    --term-muted: #c3b19f;
+    --term-err: #ffa086;
+    --term-ok: #b8d7a6;
+    --term-line: rgb(244 235 223 / 0.2);
+    --scrim: rgb(0 0 0 / 0.55);
+    --shadow: rgb(0 0 0 / 0.5);
+  }
+}
+
+/* Only the tokens: Tailwind's own palette is dropped so no class can name a fixed colour. */
+@theme inline {
+  --color-*: initial;
+  --color-canvas: var(--canvas);
+  --color-surface: var(--surface);
+  --color-raised: var(--raised);
+  --color-sunken: var(--sunken);
+  --color-band: var(--band);
+  --color-band-2: var(--band-2);
+  --color-band-ink: var(--band-ink);
+  --color-band-muted: var(--band-muted);
+  --color-ink: var(--ink);
+  --color-muted: var(--muted);
+  --color-line: var(--line);
+  --color-line-2: var(--line-2);
+  --color-accent: var(--accent);
+  --color-accent-hover: var(--accent-hover);
+  --color-accent-ink: var(--accent-ink);
+  --color-accent-soft: var(--accent-soft);
+  --color-ok: var(--ok);
+  --color-ok-bg: var(--ok-bg);
+  --color-ok-bar: var(--ok-bar);
+  --color-bad: var(--bad);
+  --color-bad-bg: var(--bad-bg);
+  --color-bad-bar: var(--bad-bar);
+  --color-bad-ink: var(--bad-ink);
+  --color-sync: var(--sync);
+  --color-sync-bg: var(--sync-bg);
+  --color-sync-bar: var(--sync-bar);
+  --color-edit: var(--edit);
+  --color-edit-bg: var(--edit-bg);
+  --color-edit-bar: var(--edit-bar);
+  --color-off: var(--off);
+  --color-off-bg: var(--off-bg);
+  --color-off-bar: var(--off-bar);
+  --color-knob: var(--knob);
+  --color-term-bg: var(--term-bg);
+  --color-term-ink: var(--term-ink);
+  --color-term-muted: var(--term-muted);
+  --color-term-err: var(--term-err);
+  --color-term-ok: var(--term-ok);
+  --color-term-line: var(--term-line);
+  --color-scrim: var(--scrim);
+  --color-shadow: var(--shadow);
+
+  --font-sans: "Funnel Sans", system-ui, sans-serif;
+  --font-display: "Funnel Display", system-ui, sans-serif;
+  --font-mono: "DM Mono", ui-monospace, Menlo, monospace;
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
+  body {
+    background: var(--canvas);
+    color: var(--ink);
+    font-family: var(--font-sans);
+    overflow: hidden;
+  }
+  :focus-visible {
+    outline-color: var(--accent);
+  }
+}
+
+/* Wails drags the window from elements whose computed value is "drag"; it inherits, so controls opt out. */
+.drag-region {
+  --wails-draggable: drag;
+}
+.no-drag {
+  --wails-draggable: no-drag;
+}
+
+/*
+ * The output panel is one element at every width, so its log and scroll
+ * position survive a resize: a bottom panel below 1280px, a right column above.
+ */
+/* The section index shows at every width: a narrower column below 980px, labels truncate. */
+.app-body {
+  display: grid;
+  grid-template-columns: 168px minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr) auto;
+  grid-template-areas: "index content" "output output";
+}
+.app-content {
+  grid-area: content;
+}
+.app-index {
+  grid-area: index;
+}
+@media (min-width: 980px) {
+  .app-body {
+    grid-template-columns: 216px minmax(0, 1fr);
+  }
+}
+.app-output {
+  grid-area: output;
+}
+.output-log {
+  height: 14rem;
+}
+.output-body.is-collapsed {
+  display: none;
+}
+@media (min-width: 1280px) {
+  .app-body {
+    grid-template-columns: 216px minmax(0, 1fr) 360px;
+    grid-template-rows: minmax(0, 1fr);
+    grid-template-areas: "index content output";
+  }
+  .app-output {
+    border-top-width: 0;
+    border-left-width: 1px;
+  }
+  .output-log {
+    height: auto;
+    flex: 1 1 0%;
+  }
+  /* The column always shows its log; collapsing is for the bottom panel only. */
+  .output-toggle {
+    display: none;
+  }
+  .output-body.is-collapsed {
+    display: flex;
+  }
+}

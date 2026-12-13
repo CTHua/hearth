@@ -57,7 +57,7 @@ export default function McpTab({ home }: McpTabProps) {
           ],
         }))}
       />
-      <p className="text-xs text-neutral-500">
+      <p className="text-xs text-muted">
         Secrets are stored as variable names only. On or off for yourself is on Mine.
       </p>
       {adding && <AddMcpDialog onClose={() => setAdding(false)} />}

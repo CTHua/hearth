@@ -32,14 +32,14 @@ export default function OutputLines({ lines, hidden }: OutputLinesProps) {
       onScroll={onScroll}
       role="log"
       aria-label="Output"
-      className="min-h-0 flex-1 overflow-y-auto bg-neutral-950 px-4 py-2 font-mono text-[11.5px] leading-[1.45] text-neutral-200 select-text"
+      className="min-h-0 flex-1 overflow-y-auto rounded-[10px] bg-term-bg px-3.5 py-3 font-mono text-[12px] leading-[1.65] text-term-ink select-text"
     >
-      {hidden > 0 && <p className="text-neutral-500">{hidden} earlier lines not shown</p>}
-      {lines.length === 0 && <p className="text-neutral-500">No output yet.</p>}
+      {hidden > 0 && <p className="text-term-muted">{hidden} earlier lines not shown</p>}
+      {lines.length === 0 && <p className="text-term-muted">No output yet.</p>}
       {lines.map((line) => (
         <p
           key={line.seq}
-          className={`whitespace-pre-wrap break-all ${line.stream === "stderr" ? "text-red-300" : ""}`}
+          className={`whitespace-pre-wrap break-all ${line.stream === "stderr" ? "text-term-err" : ""}`}
         >
           {line.text === "" ? " " : line.text}
         </p>

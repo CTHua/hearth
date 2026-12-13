@@ -45,9 +45,9 @@ export default function ForceDialog({ kind, path, targets, onClose }: ForceDialo
         }))}
       />
       {kind === JOB_SYNC_HOME ? (
-        <p className="text-neutral-600">Hand-written files never managed by {APP_NAME} will also be overwritten.</p>
+        <p className="text-muted">Hand-written files never managed by {APP_NAME} will also be overwritten.</p>
       ) : (
-        <p className="text-neutral-600">
+        <p className="text-muted">
           The listed store checkouts are replaced entirely; links and files of other tools in the worktree are not
           touched.
         </p>

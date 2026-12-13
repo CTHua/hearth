@@ -38,7 +38,7 @@ function entryRow(
     cells: [
       <ChangeMark kind={changeKind(changes, "skills", entry.name)} />,
       <span className="font-medium">{entry.name}</span>,
-      <code className="font-mono text-xs text-neutral-600" title={entry.commit}>
+      <code className="font-mono text-xs text-muted" title={entry.commit}>
         {shortSha(entry.commit)}
       </code>,
       <Muted mono>{group ? `group of ${entry.memberCount}` : entry.subdir}</Muted>,
@@ -56,7 +56,7 @@ function entryRow(
             Remove {group ? "the whole group " : "skill "}
             <span className="font-medium">{entry.name}</span> from {TEAM_FILE}; the next sync removes its links.
           </p>
-          <p className="text-neutral-600">
+          <p className="text-muted">
             <code className="font-mono text-xs">
               {VENDOR_DIR}/{entry.name}
             </code>{" "}
@@ -84,7 +84,7 @@ function memberRow(group: string, member: string, folder: FolderActions): DataRo
           Remove <span className="font-medium">{member}</span> from group <span className="font-medium">{group}</span>{" "}
           in {TEAM_FILE}; the next sync removes its links.
         </p>
-        <p className="text-neutral-600">The other members and the group's checkout stay.</p>
+        <p className="text-muted">The other members and the group's checkout stay.</p>
       </RemoveButton>,
     ],
   };
@@ -111,7 +111,7 @@ export default function SkillsTab({ home }: SkillsTabProps) {
         <Button write onClick={() => setAdding(true)}>Add external skill…</Button>
       </TeamToolbar>
       <DataTable headers={["", "Name", "Pin", "Subdir", "URL", ""]} empty="No external skills in hearth.toml." rows={rows} />
-      <p className="text-xs text-neutral-500">
+      <p className="text-xs text-muted">
         External skills only; team skills are folders under skills/ and are edited as files. On or off for yourself is
         on Mine.
       </p>

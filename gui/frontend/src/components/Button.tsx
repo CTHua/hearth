@@ -4,10 +4,10 @@ import { useJobBusy } from "../lib/job-context";
 export type ButtonVariant = "default" | "primary" | "danger" | "quiet";
 
 const VARIANTS: Record<ButtonVariant, string> = {
-  default: "border border-neutral-300 bg-white text-neutral-700 shadow-xs hover:bg-neutral-50 active:bg-neutral-100",
-  primary: "border border-blue-700 bg-blue-600 text-white shadow-xs hover:bg-blue-700 active:bg-blue-800",
-  danger: "border border-red-700 bg-red-600 text-white shadow-xs hover:bg-red-700 active:bg-red-800",
-  quiet: "text-neutral-600 hover:bg-neutral-200/60 hover:text-neutral-900",
+  default: "border border-line-2 bg-raised text-ink hover:border-ink active:bg-surface",
+  primary: "border border-accent bg-accent text-accent-ink hover:border-accent-hover hover:bg-accent-hover",
+  danger: "border border-bad bg-bad text-bad-ink hover:opacity-90",
+  quiet: "border border-transparent text-muted hover:bg-sunken hover:text-ink",
 };
 
 export interface ButtonProps {
@@ -40,7 +40,7 @@ export default function Button({
   ariaLabel,
 }: ButtonProps) {
   const busy = useJobBusy();
-  const size = small ? "px-1.5 py-0.5 text-xs" : "px-2.5 py-1 text-[13px]";
+  const size = small ? "h-7 px-3 text-[12.5px]" : "h-9 px-4 text-[13.5px]";
   return (
     <button
       type={type}
@@ -50,7 +50,7 @@ export default function Button({
       autoFocus={autoFocus}
       title={title}
       aria-label={ariaLabel}
-      className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-md focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-blue-500 disabled:cursor-not-allowed disabled:opacity-50 ${size} ${VARIANTS[variant]}`}
+      className={`inline-flex shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-full font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:cursor-not-allowed disabled:opacity-45 ${size} ${VARIANTS[variant]}`}
     >
       {children}
     </button>

@@ -212,10 +212,17 @@ func main() {
 		app.Event.Emit(name, payload)
 	})
 	window := app.Window.NewWithOptions(application.WebviewWindowOptions{
-		Title:  brand.Name,
-		Width:  1100,
-		Height: 720,
-		URL:    "/",
+		Title:     brand.Name,
+		Width:     1280,
+		Height:    780,
+		MinWidth:  780,
+		MinHeight: 540,
+		URL:       "/",
+		// The frontend draws the title bar; the traffic lights stay over its
+		// left end (see TitleBar.tsx).
+		Mac: application.MacWindow{
+			TitleBar: application.MacTitleBarHiddenInset,
+		},
 	})
 
 	// Native application Quit (or Ctrl+C in the dev terminal) stays available

@@ -26,6 +26,9 @@ export interface ContentBodyProps {
   path: string | null;
   tab: HomeTab;
   onTab: (tab: HomeTab) => void;
+  /** Problems only on Mine or in a personal project; reset when another folder is shown. */
+  problemsOnly: boolean;
+  onProblemsOnly: (on: boolean) => void;
   /** The open folder has saved choices that no sync applied. */
   unsynced: boolean;
   /** Set after an upgrade that rewrote files to commit. */
@@ -58,7 +61,18 @@ export default function ContentBody(props: ContentBodyProps) {
   );
 }
 
-function Body({ content, path, tab, onTab, unsynced, commitHint, onDismissHint, onUpgraded }: ContentBodyProps) {
+function Body({
+  content,
+  path,
+  tab,
+  onTab,
+  problemsOnly,
+  onProblemsOnly,
+  unsynced,
+  commitHint,
+  onDismissHint,
+  onUpgraded,
+}: ContentBodyProps) {
   if (content === null) {
     return (
       <div className="flex flex-1 items-center justify-center">
@@ -69,7 +83,7 @@ function Body({ content, path, tab, onTab, unsynced, commitHint, onDismissHint, 
   switch (content.kind) {
     case "error":
       return (
-        <div className="space-y-3 px-5 py-4">
+        <div className="space-y-3 px-8 py-4">
           <ProblemBanner problem={content.error} />
           {content.upgradeChanges.length > 0 && path !== null ? (
             <div className="flex items-center gap-3">
@@ -79,10 +93,10 @@ function Body({ content, path, tab, onTab, unsynced, commitHint, onDismissHint, 
                 changes={content.upgradeChanges}
                 onUpgraded={onUpgraded}
               />
-              <p className="text-xs text-neutral-500">Upgrade rewrites the old files after you confirm the list.</p>
+              <p className="text-xs text-muted">Upgrade rewrites the old files after you confirm the list.</p>
             </div>
           ) : (
-            <p className="text-xs text-neutral-500">
+            <p className="text-xs text-muted">
               Pick another folder from the list, or fix the problem and press Refresh.
             </p>
           )}
@@ -100,12 +114,18 @@ function Body({ content, path, tab, onTab, unsynced, commitHint, onDismissHint, 
             </Notice>
           )}
           {content.snapshot.upgradeProblem !== null && (
-            <div className="space-y-1 border-b border-neutral-200 px-5 py-2">
-              <p className="text-xs text-neutral-500">Could not check whether this Home Repo needs an upgrade:</p>
+            <div className="space-y-1 border-b border-line px-8 py-2">
+              <p className="text-xs text-muted">Could not check whether this Home Repo needs an upgrade:</p>
               <ProblemBanner problem={content.snapshot.upgradeProblem} tone="warn" />
             </div>
           )}
-          <FolderView snapshot={content.snapshot} tab={tab} onTab={onTab} />
+          <FolderView
+            snapshot={content.snapshot}
+            tab={tab}
+            onTab={onTab}
+            problemsOnly={problemsOnly}
+            onProblemsOnly={onProblemsOnly}
+          />
         </>
       );
   }
@@ -120,17 +140,21 @@ interface FolderViewProps {
   snapshot: FolderSnapshot;
   tab: HomeTab;
   onTab: (tab: HomeTab) => void;
+  problemsOnly: boolean;
+  onProblemsOnly: (on: boolean) => void;
 }
 
-function FolderView({ snapshot, tab, onTab }: FolderViewProps) {
+function FolderView({ snapshot, tab, onTab, problemsOnly, onProblemsOnly }: FolderViewProps) {
   if (snapshot.mode === MODE_HOME && snapshot.home !== null) {
-    return <HomeView home={snapshot.home} tab={tab} onTab={onTab} />;
+    return (
+      <HomeView home={snapshot.home} tab={tab} onTab={onTab} problemsOnly={problemsOnly} onProblemsOnly={onProblemsOnly} />
+    );
   }
   if (snapshot.mode === MODE_PROJECT && snapshot.project !== null) {
-    return <ProjectView project={snapshot.project} />;
+    return <ProjectView project={snapshot.project} problemsOnly={problemsOnly} onProblemsOnly={onProblemsOnly} />;
   }
   return (
-    <div className="px-5 py-4">
+    <div className="px-8 py-4">
       <ProblemBanner problem={{ category: "internal", message: `unknown folder mode "${snapshot.mode}"` }} />
     </div>
   );

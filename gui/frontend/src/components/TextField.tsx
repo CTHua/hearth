@@ -23,7 +23,7 @@ export default function TextField({
   const id = useId();
   return (
     <div className="grid grid-cols-[6rem_1fr] items-center gap-3">
-      <label htmlFor={id} className="text-xs font-medium text-neutral-600">
+      <label htmlFor={id} className="text-xs font-medium text-muted">
         {label}
       </label>
       <input
@@ -37,7 +37,7 @@ export default function TextField({
         spellCheck={false}
         autoComplete="off"
         autoCapitalize="off"
-        className={`min-w-0 rounded-md border border-neutral-300 bg-white px-2 py-1 text-[13px] text-neutral-900 placeholder:text-neutral-400 focus:border-blue-500 focus:outline-2 focus:outline-blue-500/30 disabled:bg-neutral-100 ${
+        className={`h-9 min-w-0 rounded-[10px] border border-line-2 bg-surface px-3 text-[13.5px] text-ink placeholder:text-muted focus:border-accent focus:outline-2 focus:outline-accent/30 disabled:bg-sunken ${
           mono ? "font-mono text-xs" : ""
         }`}
       />

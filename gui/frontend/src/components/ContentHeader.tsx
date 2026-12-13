@@ -15,27 +15,29 @@ export interface ContentHeaderProps {
 
 export default function ContentHeader({ title, subtitle, mode, loading, onRefresh, actions }: ContentHeaderProps) {
   return (
-    <header className="flex items-center gap-3 border-b border-neutral-200 px-5 py-3">
+    <header className="flex flex-wrap items-end gap-x-6 gap-y-3 px-8 pb-5 pt-7">
       <div className="min-w-0 flex-1">
-        <h1 className="flex items-center gap-2 truncate text-[15px] font-semibold text-neutral-900">
+        <h1 className="flex items-center gap-3 font-display text-[30px] font-semibold leading-[1.1] tracking-[-0.03em] text-ink">
           <span className="truncate">{title}</span>
           {mode !== undefined && <Badge tone="muted">{mode}</Badge>}
         </h1>
         {subtitle !== undefined && (
-          <p className="truncate font-mono text-[11px] text-neutral-500" title={subtitle}>
+          <p className="mt-1.5 truncate font-mono text-[12.5px] text-muted" title={subtitle}>
             {subtitle}
           </p>
         )}
       </div>
-      {loading && <Spinner />}
-      {actions}
-      <button
-        type="button"
-        onClick={onRefresh}
-        className="rounded-md border border-neutral-300 bg-white px-2.5 py-1 text-[13px] text-neutral-700 shadow-xs hover:bg-neutral-50 active:bg-neutral-100"
-      >
-        Refresh
-      </button>
+      <div className="flex items-center gap-2.5">
+        {loading && <Spinner />}
+        {actions}
+        <button
+          type="button"
+          onClick={onRefresh}
+          className="inline-flex h-9 items-center rounded-full border border-line-2 bg-raised px-4 text-[13.5px] font-semibold text-ink transition-colors hover:border-ink active:bg-surface focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+        >
+          Refresh
+        </button>
+      </div>
     </header>
   );
 }

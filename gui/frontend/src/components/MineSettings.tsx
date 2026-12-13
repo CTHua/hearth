@@ -15,7 +15,7 @@ export interface MineSettingsProps {
   choose: (call: (root: string) => Promise<Outcome<FolderSnapshot>>, unsynced: boolean) => void;
 }
 
-const LABEL = "text-xs font-medium uppercase tracking-wide text-neutral-500";
+const LABEL = "text-xs font-medium uppercase tracking-wide text-muted";
 
 /** The protocol and agent choices at the top of Mine. */
 export default function MineSettings({ mine, busy: writing, choose }: MineSettingsProps) {
@@ -29,7 +29,7 @@ export default function MineSettings({ mine, busy: writing, choose }: MineSettin
   const agentNames = [...available, ...agents.filter((agent) => !available.includes(agent))];
 
   return (
-    <div className="grid grid-cols-[max-content_1fr] items-center gap-x-6 gap-y-2 rounded-md border border-neutral-200 bg-white px-4 py-3">
+    <div className="grid grid-cols-[max-content_1fr] items-center gap-x-6 gap-y-2 rounded-md border border-line bg-raised px-4 py-3">
       <span className={LABEL} id={`${protocolName}-label`}>
         Protocol
       </span>
@@ -44,12 +44,12 @@ export default function MineSettings({ mine, busy: writing, choose }: MineSettin
               disabled={busy}
               // Protocol is not a sync choice; the TUI does not mark it unsynced either.
               onChange={() => choose((root) => setProtocol(root, protocol), false)}
-              className="accent-blue-600"
+              className="accent-accent"
             />
             {protocol}
           </label>
         ))}
-        {mine.protocol === "" && <span className="text-neutral-500">not set · detect from the repo URLs</span>}
+        {mine.protocol === "" && <span className="text-muted">not set · detect from the repo URLs</span>}
         <JobButton
           small
           kind={JOB_DETECT}
@@ -62,7 +62,7 @@ export default function MineSettings({ mine, busy: writing, choose }: MineSettin
       </span>
       <span className={LABEL}>Agents</span>
       <span className="flex flex-wrap items-center gap-4">
-        {agentNames.length === 0 && <span className="text-neutral-500">none</span>}
+        {agentNames.length === 0 && <span className="text-muted">none</span>}
         {agentNames.map((agent) => {
           const on = agents.includes(agent);
           return (
@@ -72,7 +72,7 @@ export default function MineSettings({ mine, busy: writing, choose }: MineSettin
                 checked={on}
                 disabled={busy}
                 onChange={() => choose((root) => setAgent(root, agent, !on), true)}
-                className="accent-blue-600"
+                className="accent-accent"
               />
               {agent}
             </label>

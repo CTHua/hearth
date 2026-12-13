@@ -49,8 +49,8 @@ export default function UpgradeControl({ path, changes, onUpgraded }: UpgradeCon
           <p>
             Files in <code className="break-all font-mono text-xs">{path}</code> that will change:
           </p>
-          <ul className="space-y-1 rounded-md border border-neutral-200 bg-white px-3 py-2">
-            {shown.length === 0 && <li className="text-neutral-500">Nothing to change.</li>}
+          <ul className="space-y-1 rounded-md border border-line bg-raised px-3 py-2">
+            {shown.length === 0 && <li className="text-muted">Nothing to change.</li>}
             {shown.map((change, i) => (
               <li key={i} className="break-words">
                 <code className="font-mono text-xs font-medium">{change.file}</code> — {change.detail}

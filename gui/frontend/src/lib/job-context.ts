@@ -1,6 +1,7 @@
-import { createContext, useContext, useSyncExternalStore } from "react";
+import { createContext, useContext, useMemo, useSyncExternalStore } from "react";
 import { JobTracker } from "./job-tracker";
 import type { JobView } from "./job-tracker";
+import { modifiedCheckouts } from "./view-health";
 
 /** The app's job tracker. The default is an idle one, for controls rendered outside App. */
 export const JobContext = createContext<JobTracker>(new JobTracker());
@@ -13,6 +14,18 @@ export function useJobTracker(): JobTracker {
 export function useJobView(): JobView {
   const tracker = useJobTracker();
   return useSyncExternalStore(tracker.subscribe, tracker.getView);
+}
+
+/**
+ * Skills of the project at root whose store checkout the newest job (a sync
+ * of that project) found changed by hand, with the failure message. Reads only
+ * the result, which stays the same object until a job ends, so log lines do
+ * not re-render the caller.
+ */
+export function useModifiedCheckouts(root: string): ReadonlyMap<string, string> {
+  const tracker = useJobTracker();
+  const result = useSyncExternalStore(tracker.subscribe, () => tracker.getView().result);
+  return useMemo(() => modifiedCheckouts(result, root), [result, root]);
 }
 
 /**

@@ -148,25 +148,25 @@ export default function ClosePrompt({ folders, onCancel }: ClosePromptProps) {
     >
       {stopProblem !== null && (
         <div className="space-y-1">
-          <p className="text-red-700">Could not stop the sync. It is still running; no further folder starts.</p>
+          <p className="text-bad">Could not stop the sync. It is still running; no further folder starts.</p>
           <WriteProblem problem={stopProblem} />
         </div>
       )}
       <p>Saved choices in these folders are not applied until they are synced:</p>
       <FolderTable folders={folders} failures={failures} />
       {otherJob && (
-        <p className="text-amber-800">
+        <p className="text-sync">
           An action is still running. Closing without syncing cancels it and waits for it to stop; Sync now is
           available once it finishes.
         </p>
       )}
       {stopped && (
-        <p className="text-amber-800">
+        <p className="text-sync">
           Sync stopped, so the window stays open. Folders still listed keep their changes not synced.
         </p>
       )}
       {!stopped && failures.length > 0 && (
-        <p className="text-red-700">
+        <p className="text-bad">
           {failures.length === 1 ? "One folder" : `${failures.length} folders`} did not sync, so the window stays open.
           The others are synced.
         </p>
@@ -186,7 +186,7 @@ function FolderTable({ folders, failures }: { folders: UnsyncedFolder[]; failure
           cells: [
             <span className="break-all font-mono text-xs">{folder.root}</span>,
             <Badge tone="muted">{folder.mode === MODE_HOME ? "Home Repo" : "Personal project"}</Badge>,
-            failure === undefined ? null : <span className="whitespace-pre-wrap break-words text-red-700">{failure.reason}</span>,
+            failure === undefined ? null : <span className="whitespace-pre-wrap break-words text-bad">{failure.reason}</span>,
           ],
         };
       })}
