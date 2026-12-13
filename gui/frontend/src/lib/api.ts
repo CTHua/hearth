@@ -5,8 +5,10 @@ import type {
   CatalogSkill,
   Folder,
   FolderSnapshot,
+  ForceTarget,
   HomeSnapshot,
   MachineSnapshot,
+  MCPForm,
   Mine,
   MineMCP,
   MineRepo,
@@ -16,21 +18,30 @@ import type {
   ProjectSkill,
   ProjectSnapshot,
   RegisteredProject,
+  RepoForm,
   Result,
+  SkillForm,
   StoreVersion,
+  SyncFailure,
+  SyncItem,
+  SyncResult,
   Team,
   TeamChange,
   TeamMCP,
   TeamRepo,
   TeamSkill,
+  UpgradeChange,
+  UpgradeResult,
 } from "../../bindings/github.com/CTHua/hearth/gui/backend";
 
 export type {
   CatalogSkill,
   Folder,
   FolderSnapshot,
+  ForceTarget,
   HomeSnapshot,
   MachineSnapshot,
+  MCPForm,
   Mine,
   MineMCP,
   MineRepo,
@@ -40,38 +51,92 @@ export type {
   ProjectSkill,
   ProjectSnapshot,
   RegisteredProject,
+  RepoForm,
+  SkillForm,
   StoreVersion,
+  SyncFailure,
+  SyncItem,
+  SyncResult,
   Team,
   TeamChange,
   TeamMCP,
   TeamRepo,
   TeamSkill,
+  UpgradeChange,
+  UpgradeResult,
 };
 
 export const MODE_HOME = "home";
 export const MODE_PROJECT = "project";
 
-export type Outcome<T> = { ok: true; data: T } | { ok: false; error: Problem };
+// Values of SyncResult.status and ForceTarget.action (gui/backend/sync.go).
+export const SYNC_OK = "ok";
+export const SYNC_PARTIAL = "partial";
+export const SYNC_FAILED = "failed";
+
+/**
+ * A call's result. saved on a failure means the write itself went through
+ * and only reading the folder again failed: the change must not be resent.
+ */
+export type Outcome<T> = { ok: true; data: T } | { ok: false; error: Problem; saved: boolean };
+
+// gui/backend: a write, sync or upgrade against a folder whose root moved
+// since the view was read.
+export const MSG_FOLDER_CHANGED = "folder changed since it was opened; refresh";
+
+/**
+ * A folder read. A Home Repo whose config is too old also carries the
+ * upgrade plan and its root, which may differ from the opened path (a
+ * subdirectory); root is "" when the backend sent none.
+ */
+export type FolderOutcome =
+  | { ok: true; data: FolderSnapshot }
+  | { ok: false; error: Problem; upgradeChanges: UpgradeChange[]; root: string };
 
 // Failures of the bridge itself (not a categorized backend error) are shown
 // with the same category the backend uses for uncategorized errors.
 const INTERNAL = "internal";
+
+function bridgeProblem(err: unknown): Problem {
+  const message = err instanceof Error ? err.message : String(err);
+  return { category: INTERNAL, message };
+}
 
 // fallback stands in for a null payload, which Go sends for a nil slice.
 async function settle<T>(call: () => PromiseLike<Result<T | null>>, fallback?: T): Promise<Outcome<T>> {
   try {
     const result = await call();
     if (result.error) {
-      return { ok: false, error: result.error };
+      return { ok: false, error: result.error, saved: result.saved };
     }
     const data = result.data ?? fallback;
     if (data === null || data === undefined) {
-      return { ok: false, error: { category: INTERNAL, message: "empty response" } };
+      return { ok: false, error: { category: INTERNAL, message: "empty response" }, saved: false };
     }
     return { ok: true, data };
   } catch (err) {
-    const message = err instanceof Error ? err.message : String(err);
-    return { ok: false, error: { category: INTERNAL, message } };
+    return { ok: false, error: bridgeProblem(err), saved: false };
+  }
+}
+
+// Like settle, but keeps the upgrade plan the backend sends next to a load error.
+async function settleFolder(call: () => PromiseLike<Result<FolderSnapshot>>): Promise<FolderOutcome> {
+  try {
+    const result = await call();
+    if (result.error) {
+      return {
+        ok: false,
+        error: result.error,
+        upgradeChanges: result.data?.upgradeChanges ?? [],
+        root: result.data?.root ?? "",
+      };
+    }
+    if (result.data === null) {
+      return { ok: false, error: { category: INTERNAL, message: "empty response" }, upgradeChanges: [], root: "" };
+    }
+    return { ok: true, data: result.data };
+  } catch (err) {
+    return { ok: false, error: bridgeProblem(err), upgradeChanges: [], root: "" };
   }
 }
 
@@ -81,13 +146,13 @@ export function pickFolder(): Promise<Outcome<string>> {
 }
 
 /** Reads a folder and records it in the recent list. */
-export function openFolder(path: string): Promise<Outcome<FolderSnapshot>> {
-  return settle(() => DesktopService.OpenFolder(path));
+export function openFolder(path: string): Promise<FolderOutcome> {
+  return settleFolder(() => DesktopService.OpenFolder(path));
 }
 
 /** Reads a folder again without touching the recent list. */
-export function readFolder(path: string): Promise<Outcome<FolderSnapshot>> {
-  return settle(() => DesktopService.ReadFolder(path));
+export function readFolder(path: string): Promise<FolderOutcome> {
+  return settleFolder(() => DesktopService.ReadFolder(path));
 }
 
 export function readMachine(): Promise<Outcome<MachineSnapshot>> {
@@ -109,4 +174,122 @@ export async function listFolders(): Promise<Outcome<FolderListing>> {
 
 export function removeRecent(path: string): Promise<Outcome<boolean>> {
   return settle(() => DesktopService.RemoveRecent(path));
+}
+
+// Writes. Each returns the snapshot read again after the write.
+
+export type FolderWrite = Promise<Outcome<FolderSnapshot>>;
+export type MachineWrite = Promise<Outcome<MachineSnapshot>>;
+
+export function setProtocol(path: string, protocol: string): FolderWrite {
+  return settle(() => DesktopService.SetProtocol(path, protocol));
+}
+
+export function setAgent(path: string, name: string, on: boolean): FolderWrite {
+  return settle(() => DesktopService.SetAgent(path, name, on));
+}
+
+export function setRepoChoice(path: string, name: string, on: boolean): FolderWrite {
+  return settle(() => DesktopService.SetRepoChoice(path, name, on));
+}
+
+/** A whole group is turned on or off by passing every member's name. */
+export function setSkills(path: string, names: string[], on: boolean): FolderWrite {
+  return settle(() => DesktopService.SetSkills(path, names, on));
+}
+
+export function setMCP(path: string, name: string, on: boolean): FolderWrite {
+  return settle(() => DesktopService.SetMCP(path, name, on));
+}
+
+export function setSubagent(path: string, name: string, on: boolean): FolderWrite {
+  return settle(() => DesktopService.SetSubagent(path, name, on));
+}
+
+export function addRepo(path: string, form: RepoForm): FolderWrite {
+  return settle(() => DesktopService.AddRepo(path, form));
+}
+
+export function removeRepo(path: string, name: string): FolderWrite {
+  return settle(() => DesktopService.RemoveRepo(path, name));
+}
+
+/** An empty description clears it. */
+export function describeRepo(path: string, name: string, description: string): FolderWrite {
+  return settle(() => DesktopService.DescribeRepo(path, name, description));
+}
+
+export function addSkill(path: string, form: SkillForm): FolderWrite {
+  return settle(() => DesktopService.AddSkill(path, form));
+}
+
+/** "group/member" removes one member of a group. */
+export function removeSkill(path: string, name: string): FolderWrite {
+  return settle(() => DesktopService.RemoveSkill(path, name));
+}
+
+/** A blank commit moves the pin to the remote's HEAD. */
+export function updateSkill(path: string, name: string, commit: string): FolderWrite {
+  return settle(() => DesktopService.UpdateSkill(path, name, commit));
+}
+
+export function addMCP(path: string, form: MCPForm): FolderWrite {
+  return settle(() => DesktopService.AddMCP(path, form));
+}
+
+export function removeMCP(path: string, name: string): FolderWrite {
+  return settle(() => DesktopService.RemoveMCP(path, name));
+}
+
+export function setProjectSkills(path: string, names: string[], on: boolean): FolderWrite {
+  return settle(() => DesktopService.SetProjectSkills(path, names, on));
+}
+
+export function pinProjectSkill(path: string, name: string, commit: string): FolderWrite {
+  return settle(() => DesktopService.PinProjectSkill(path, name, commit));
+}
+
+export function unpinProjectSkill(path: string, name: string): FolderWrite {
+  return settle(() => DesktopService.UnpinProjectSkill(path, name));
+}
+
+export function addCatalogSkill(form: SkillForm): MachineWrite {
+  return settle(() => DesktopService.AddCatalogSkill(form));
+}
+
+export function updateCatalogSkill(name: string, commit: string): MachineWrite {
+  return settle(() => DesktopService.UpdateCatalogSkill(name, commit));
+}
+
+export function removeCatalogSkill(name: string): MachineWrite {
+  return settle(() => DesktopService.RemoveCatalogSkill(name));
+}
+
+export function removeProject(path: string): MachineWrite {
+  return settle(() => DesktopService.RemoveProject(path));
+}
+
+/** Sync keeps partial results, so a failure of the bridge itself becomes a failed result. */
+export async function sync(mode: string, path: string, force: boolean): Promise<SyncResult> {
+  try {
+    if (mode === MODE_HOME) return await DesktopService.SyncHome(path, force);
+    return await DesktopService.SyncProject(path, force);
+  } catch (err) {
+    const problem = bridgeProblem(err);
+    return {
+      status: SYNC_FAILED,
+      done: [],
+      skipped: [],
+      warnings: [],
+      failures: [{ name: path, category: problem.category, message: problem.message }],
+      forceTargets: [],
+      snapshot: null,
+      snapshotProblem: null,
+    };
+  }
+}
+
+/** expected is the list the user confirmed; a different plan comes back with planChanged and writes nothing. */
+export function upgrade(path: string, expected: UpgradeChange[]): Promise<Outcome<UpgradeResult>> {
+  return settle(() => DesktopService.Upgrade(path, expected));
 }

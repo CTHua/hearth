@@ -1,10 +1,12 @@
 package backend
 
 type FolderSnapshot struct {
-	Mode    string           `json:"mode"`
-	Root    string           `json:"root"`
-	Home    *HomeSnapshot    `json:"home"`
-	Project *ProjectSnapshot `json:"project"`
+	Mode           string           `json:"mode"`
+	Root           string           `json:"root"`
+	Home           *HomeSnapshot    `json:"home"`
+	Project        *ProjectSnapshot `json:"project"`
+	UpgradeChanges []UpgradeChange  `json:"upgradeChanges"`
+	UpgradeProblem *Problem         `json:"upgradeProblem"`
 	// HistoryProblem is set when the folder opened but the recent list could
 	// not be updated; the snapshot is still valid.
 	HistoryProblem *Problem `json:"historyProblem"`
@@ -72,10 +74,11 @@ type Team struct {
 }
 
 type TeamRepo struct {
-	Name   string `json:"name"`
-	Branch string `json:"branch"`
-	Status string `json:"status"`
-	Detail string `json:"detail"`
+	Name        string `json:"name"`
+	Branch      string `json:"branch"`
+	Description string `json:"description"`
+	Status      string `json:"status"`
+	Detail      string `json:"detail"`
 }
 
 type TeamSkill struct {

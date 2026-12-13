@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import Badge from "./Badge";
 import Spinner from "./Spinner";
 
@@ -8,9 +9,11 @@ export interface ContentHeaderProps {
   mode?: string;
   loading: boolean;
   onRefresh: () => void;
+  /** Buttons before Refresh, such as Sync and Upgrade. */
+  actions?: ReactNode;
 }
 
-export default function ContentHeader({ title, subtitle, mode, loading, onRefresh }: ContentHeaderProps) {
+export default function ContentHeader({ title, subtitle, mode, loading, onRefresh, actions }: ContentHeaderProps) {
   return (
     <header className="flex items-center gap-3 border-b border-neutral-200 px-5 py-3">
       <div className="min-w-0 flex-1">
@@ -25,6 +28,7 @@ export default function ContentHeader({ title, subtitle, mode, loading, onRefres
         )}
       </div>
       {loading && <Spinner />}
+      {actions}
       <button
         type="button"
         onClick={onRefresh}

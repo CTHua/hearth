@@ -54,6 +54,15 @@ func data[T any](t *testing.T, r backend.Result[T]) T {
 	return *r.Data
 }
 
+// Home Repo snapshots report the physical root; temp dirs on macOS sit
+// behind the /var symlink.
+func physical(t *testing.T, path string) string {
+	t.Helper()
+	resolved, err := filepath.EvalSymlinks(path)
+	check(t, err)
+	return resolved
+}
+
 func directory(t *testing.T, path string) string {
 	t.Helper()
 	check(t, os.MkdirAll(path, testDirMode))

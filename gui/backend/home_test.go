@@ -21,7 +21,7 @@ func TestHomeSnapshot(t *testing.T) {
 	ctx := t.Context()
 	for _, path := range []string{root, filepath.Join(root, "subagents")} {
 		s := data(t, env.backend.OpenFolder(ctx, path))
-		if s.Mode != backend.ModeHome || s.Root != root || s.Home == nil || s.Project != nil {
+		if s.Mode != backend.ModeHome || s.Root != physical(t, root) || s.Home == nil || s.Project != nil {
 			t.Fatalf("mode for %s: %+v", path, s)
 		}
 	}

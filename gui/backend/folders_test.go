@@ -224,7 +224,7 @@ func TestUnreadableRegistrationKeepsRecentRows(t *testing.T) {
 	}
 }
 
-func TestBareRepoReportsUnreadableWorktree(t *testing.T) {
+func TestBareRepoReportsEveryBrokenWorktree(t *testing.T) {
 	env := setup(t)
 	seed := t.TempDir()
 	gittest.Git(t, seed, "init")
@@ -241,13 +241,16 @@ func TestBareRepoReportsUnreadableWorktree(t *testing.T) {
 	physicalGood, err := filepath.EvalSymlinks(good)
 	check(t, err)
 	saveProjects(t, env, physicalBare)
+	broken := filepath.Join(t.TempDir(), "missing-git")
+	gittest.Git(t, bare, "worktree", "add", "-q", "--detach", broken)
+	check(t, os.Remove(filepath.Join(broken, ".git")))
 	lockDir(t, parent)
 	list := data(t, env.backend.ListFolders(t.Context()))
 	want := []backend.Folder{{Path: physicalGood, Registered: true}}
 	if !slices.Equal(list.Folders, want) {
 		t.Fatal(list.Folders, want)
 	}
-	if len(list.Problems) != 1 || !strings.Contains(list.Problems[0].Message, "bad") {
+	if len(list.Problems) != 1 || !strings.Contains(list.Problems[0].Message, bad) || !strings.Contains(list.Problems[0].Message, broken) {
 		t.Fatalf("problems: %+v", list.Problems)
 	}
 }
@@ -273,5 +276,26 @@ func TestRecentSymlinkInHomeRepoOpensRegisteredProject(t *testing.T) {
 	}
 	if got := data(t, env.backend.OpenFolder(t.Context(), folders[0].Path)); got.Mode != backend.ModeProject {
 		t.Fatalf("merged row: %+v", got)
+	}
+}
+
+func TestRegisteredNestedRepoLosesGit(t *testing.T) {
+	env := setup(t)
+	parent := t.TempDir()
+	nested := directory(t, filepath.Join(parent, "nested"))
+	gittest.Git(t, parent, "init")
+	gittest.Git(t, nested, "init")
+	physical, err := filepath.EvalSymlinks(nested)
+	check(t, err)
+	saveProjects(t, env, physical)
+	data(t, env.backend.OpenFolder(t.Context(), nested))
+	check(t, os.RemoveAll(filepath.Join(nested, ".git")))
+	list := data(t, env.backend.ListFolders(t.Context()))
+	if len(list.Folders) != 1 {
+		t.Fatal(list)
+	}
+	row := list.Folders[0]
+	if !row.Registered || row.Missing || row.Path != physical || row.Problem == nil || !strings.Contains(row.Problem.Message, physical) {
+		t.Fatal(row)
 	}
 }

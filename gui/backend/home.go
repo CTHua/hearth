@@ -46,7 +46,7 @@ func readHome(ctx context.Context, actions core.Actions) HomeSnapshot {
 			Name: row.Repo.Name, Path: row.Repo.Path, Selected: row.Chosen, Status: status, Detail: detail,
 		})
 		snap.Team.Repos = append(snap.Team.Repos, TeamRepo{
-			Name: row.Repo.Name, Branch: row.Repo.Branch, Status: status, Detail: row.Status.Detail,
+			Name: row.Repo.Name, Branch: row.Repo.Branch, Description: row.Repo.Description, Status: status, Detail: row.Status.Detail,
 		})
 	}
 
