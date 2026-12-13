@@ -34,7 +34,7 @@ export default function RemoveButton<T>({
 
   return (
     <>
-      <Button small variant="quiet" disabled={disabled} onClick={() => setAsking(true)} ariaLabel={`${label} ${name}`}>
+      <Button small variant="quiet" disabled={disabled} write onClick={() => setAsking(true)} ariaLabel={`${label} ${name}`}>
         {label}
       </Button>
       {asking && (

@@ -4,10 +4,12 @@ import (
 	"context"
 	"embed"
 	"log"
+	"sync/atomic"
 
 	"github.com/CTHua/hearth/gui/backend"
 	"github.com/CTHua/hearth/internal/brand"
 	"github.com/wailsapp/wails/v3/pkg/application"
+	"github.com/wailsapp/wails/v3/pkg/events"
 )
 
 // The frontend build is embedded into the binary. `wails3 task prepare`
@@ -16,8 +18,15 @@ import (
 //go:embed all:frontend/dist
 var assets embed.FS
 
+func init() {
+	application.RegisterEvent[backend.JobLine](backend.EventJobLine)
+	application.RegisterEvent[backend.JobResult](backend.EventJobDone)
+	application.RegisterEvent[application.Void](backend.EventCloseRequested)
+}
+
 type DesktopService struct {
 	backend *backend.Backend
+	closing atomic.Bool
 }
 
 func (s *DesktopService) PickFolder() backend.Result[string] {
@@ -132,12 +141,49 @@ func (s *DesktopService) RemoveProject(ctx context.Context, path string) backend
 	return s.backend.RemoveProject(ctx, path)
 }
 
-func (s *DesktopService) SyncHome(ctx context.Context, path string, force bool) backend.SyncResult {
-	return s.backend.SyncHome(ctx, path, force)
+func (s *DesktopService) StartClone(path string) backend.Result[backend.JobStarted] {
+	return s.backend.StartClone(path)
 }
 
-func (s *DesktopService) SyncProject(ctx context.Context, path string, force bool) backend.SyncResult {
-	return s.backend.SyncProject(ctx, path, force)
+func (s *DesktopService) StartFixRemote(path, name string) backend.Result[backend.JobStarted] {
+	return s.backend.StartFixRemote(path, name)
+}
+
+func (s *DesktopService) StartDetectProtocol(path string) backend.Result[backend.JobStarted] {
+	return s.backend.StartDetectProtocol(path)
+}
+
+func (s *DesktopService) StartSyncHome(path string, confirmed []backend.ForceTarget) backend.Result[backend.JobStarted] {
+	return s.backend.StartSyncHome(path, confirmed)
+}
+
+func (s *DesktopService) StartSyncProject(path string, confirmed []backend.ForceTarget) backend.Result[backend.JobStarted] {
+	return s.backend.StartSyncProject(path, confirmed)
+}
+
+func (s *DesktopService) StartSyncAll(confirmed []backend.ForceTarget) backend.Result[backend.JobStarted] {
+	return s.backend.StartSyncAll(confirmed)
+}
+
+func (s *DesktopService) StartPrune(expected []backend.PruneCandidate) backend.Result[backend.JobStarted] {
+	return s.backend.StartPrune(expected)
+}
+
+func (s *DesktopService) PrunePreview(ctx context.Context) backend.Result[backend.PrunePlan] {
+	return s.backend.PrunePreview(ctx)
+}
+
+func (s *DesktopService) JobState() backend.JobState {
+	return s.backend.JobState()
+}
+
+func (s *DesktopService) CancelJob(id uint64) bool {
+	return s.backend.CancelJob(id)
+}
+
+func (s *DesktopService) CloseWindow() {
+	s.closing.Store(true)
+	application.Get().Quit()
 }
 
 func (s *DesktopService) Upgrade(ctx context.Context, path string, expected []backend.UpgradeChange) backend.Result[backend.UpgradeResult] {
@@ -149,9 +195,11 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
+	service := &DesktopService{backend: data}
 	app := application.New(application.Options{
-		Name:     brand.Name,
-		Services: []application.Service{application.NewService(&DesktopService{backend: data})},
+		Name:       brand.Name,
+		OnShutdown: data.Shutdown,
+		Services:   []application.Service{application.NewService(service)},
 		Assets: application.AssetOptions{
 			Handler: application.AssetFileServerFS(assets),
 		},
@@ -160,11 +208,24 @@ func main() {
 		},
 	})
 
-	app.Window.NewWithOptions(application.WebviewWindowOptions{
+	data.SetEmitter(func(name string, payload any) {
+		app.Event.Emit(name, payload)
+	})
+	window := app.Window.NewWithOptions(application.WebviewWindowOptions{
 		Title:  brand.Name,
 		Width:  1100,
 		Height: 720,
 		URL:    "/",
+	})
+
+	// Native application Quit (or Ctrl+C in the dev terminal) stays available
+	// if the webview never handles the close request.
+	window.RegisterHook(events.Common.WindowClosing, func(event *application.WindowEvent) {
+		if service.closing.Load() {
+			return
+		}
+		event.Cancel()
+		app.Event.Emit(backend.EventCloseRequested)
 	})
 
 	if err := app.Run(); err != nil {

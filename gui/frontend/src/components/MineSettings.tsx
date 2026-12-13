@@ -1,8 +1,11 @@
 import { useId } from "react";
-import { setAgent, setProtocol } from "../lib/api";
+import JobButton from "./JobButton";
+import { JOB_DETECT, setAgent, setProtocol, startDetectProtocol } from "../lib/api";
 import type { FolderSnapshot, Mine, Outcome } from "../lib/api";
+import { useFolder } from "../lib/folder-context";
+import { useJobBusy } from "../lib/job-context";
 
-// giturl.SSH and giturl.HTTPS; detection is a long-running action (PR 2).
+// giturl.SSH and giturl.HTTPS; Detect runs as a job and saves what it finds.
 const PROTOCOLS = ["ssh", "https"];
 
 export interface MineSettingsProps {
@@ -15,7 +18,10 @@ export interface MineSettingsProps {
 const LABEL = "text-xs font-medium uppercase tracking-wide text-neutral-500";
 
 /** The protocol and agent choices at the top of Mine. */
-export default function MineSettings({ mine, busy, choose }: MineSettingsProps) {
+export default function MineSettings({ mine, busy: writing, choose }: MineSettingsProps) {
+  const folder = useFolder();
+  const jobBusy = useJobBusy();
+  const busy = writing || jobBusy;
   const protocolName = useId();
   const agents = mine.agents ?? [];
   const available = mine.availableAgents ?? [];
@@ -44,6 +50,15 @@ export default function MineSettings({ mine, busy, choose }: MineSettingsProps) 
           </label>
         ))}
         {mine.protocol === "" && <span className="text-neutral-500">not set · detect from the repo URLs</span>}
+        <JobButton
+          small
+          kind={JOB_DETECT}
+          path={folder.root}
+          start={() => startDetectProtocol(folder.root)}
+          runningLabel="Detecting…"
+        >
+          Detect
+        </JobButton>
       </span>
       <span className={LABEL}>Agents</span>
       <span className="flex flex-wrap items-center gap-4">

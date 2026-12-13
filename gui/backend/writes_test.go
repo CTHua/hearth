@@ -261,7 +261,7 @@ func TestStaleHomeRoot(t *testing.T) {
 	if write.Saved || write.Error == nil || *write.Error != want {
 		t.Fatalf("write: %+v", write)
 	}
-	checkStaleSync(t, b.SyncHome(ctx, root, false))
+	checkStaleSync(t, awaitSync(t, b, b.StartSyncHome, root, nil))
 	upgrade := b.Upgrade(ctx, root, nil)
 	if upgrade.Saved || upgrade.Error == nil || *upgrade.Error != want {
 		t.Fatalf("upgrade: %+v", upgrade)
@@ -318,7 +318,7 @@ func TestStaleProjectRoot(t *testing.T) {
 	if write.Saved || write.Error == nil || *write.Error != want {
 		t.Fatalf("project write: %+v", write)
 	}
-	checkStaleSync(t, b.SyncProject(ctx, root, false))
+	checkStaleSync(t, awaitSync(t, b, b.StartSyncProject, root, nil))
 	if projects := data(t, b.ReadMachine(ctx)).Projects; len(projects) != 0 {
 		t.Fatal(projects)
 	}

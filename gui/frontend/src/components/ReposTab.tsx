@@ -9,11 +9,15 @@ import PendingChanges from "./PendingChanges";
 import RemoveButton from "./RemoveButton";
 import StatusBadge from "./StatusBadge";
 import TeamToolbar from "./TeamToolbar";
-import { describeRepo, removeRepo } from "../lib/api";
+import JobButton from "./JobButton";
+import { JOB_CLONE, JOB_FIX_REMOTE, describeRepo, removeRepo, startClone, startFixRemote } from "../lib/api";
 import type { HomeSnapshot, TeamRepo } from "../lib/api";
 import { TEAM_FILE } from "../lib/brand";
 import { useFolder } from "../lib/folder-context";
 import { changeKind } from "../lib/team-changes";
+
+// checkout.RemoteMismatch: origin points elsewhere; Fix remote repairs it.
+const STATUS_REMOTE_MISMATCH = "remote-mismatch";
 
 export interface ReposTabProps {
   home: HomeSnapshot;
@@ -31,7 +35,13 @@ export default function ReposTab({ home }: ReposTabProps) {
     <div className="space-y-4">
       <PendingChanges changes={changes} />
       <TeamToolbar>
-        <Button onClick={() => setAdding(true)}>Add repo…</Button>
+        <Button write onClick={() => setAdding(true)}>
+          Add repo…
+        </Button>
+        {/* Like the TUI's c: every chosen repo without a checkout. */}
+        <JobButton kind={JOB_CLONE} path={folder.root} start={() => startClone(folder.root)} runningLabel="Cloning…">
+          Clone chosen repos
+        </JobButton>
       </TeamToolbar>
       <DataTable
         headers={["", "Name", "Branch", "Description", "Status", "Detail", ""]}
@@ -44,15 +54,31 @@ export default function ReposTab({ home }: ReposTabProps) {
             <Muted mono>{repo.branch}</Muted>,
             <span className="flex items-start gap-1">
               {repo.description === "" ? <Muted>none</Muted> : <span className="break-words">{repo.description}</span>}
-              <Button small variant="quiet" onClick={() => setDescribing(repo)} ariaLabel={`Edit description of ${repo.name}`}>
+              <Button small variant="quiet" write onClick={() => setDescribing(repo)} ariaLabel={`Edit description of ${repo.name}`}>
                 Edit
               </Button>
             </span>,
             <StatusBadge status={repo.status} />,
             <Muted>{repo.detail}</Muted>,
-            <RemoveButton name={repo.name} remove={() => removeRepo(folder.root, repo.name)} onRemoved={folder.apply}>
-              <RemoveText name={repo.name} kept={pathOf(repo.name)} />
-            </RemoveButton>,
+            <span className="flex items-center gap-1">
+              {repo.status === STATUS_REMOTE_MISMATCH && (
+                <JobButton
+                  small
+                  variant="quiet"
+                  kind={JOB_FIX_REMOTE}
+                  path={folder.root}
+                  target={repo.name}
+                  start={() => startFixRemote(folder.root, repo.name)}
+                  runningLabel="Fixing…"
+                  ariaLabel={`Fix remote of ${repo.name}`}
+                >
+                  Fix remote
+                </JobButton>
+              )}
+              <RemoveButton name={repo.name} remove={() => removeRepo(folder.root, repo.name)} onRemoved={folder.apply}>
+                <RemoveText name={repo.name} kept={pathOf(repo.name)} />
+              </RemoveButton>
+            </span>,
           ],
         }))}
       />

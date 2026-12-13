@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { useJobBusy } from "../lib/job-context";
 
 export type ButtonVariant = "default" | "primary" | "danger" | "quiet";
 
@@ -17,6 +18,8 @@ export interface ButtonProps {
   /** The id of the form a submit button outside it belongs to. */
   form?: string;
   disabled?: boolean;
+  /** Writes or starts a job: also disabled while a job runs. */
+  write?: boolean;
   small?: boolean;
   autoFocus?: boolean;
   title?: string;
@@ -30,18 +33,20 @@ export default function Button({
   type = "button",
   form,
   disabled = false,
+  write = false,
   small = false,
   autoFocus = false,
   title,
   ariaLabel,
 }: ButtonProps) {
+  const busy = useJobBusy();
   const size = small ? "px-1.5 py-0.5 text-xs" : "px-2.5 py-1 text-[13px]";
   return (
     <button
       type={type}
       form={form}
       onClick={onClick}
-      disabled={disabled}
+      disabled={disabled || (write && busy)}
       autoFocus={autoFocus}
       title={title}
       aria-label={ariaLabel}

@@ -30,8 +30,10 @@ func openProject(ctx context.Context, path string) (*core.ProjectService, error)
 }
 
 func (b *Backend) writeHome(ctx context.Context, path string, change func(*core.Service) error) Result[FolderSnapshot] {
-	b.mu.Lock()
-	defer b.mu.Unlock()
+	if err := b.lockWrite(); err != nil {
+		return Reply(FolderSnapshot{}, err)
+	}
+	defer b.unlockWrite()
 	s, err := openHome(path)
 	if err == nil {
 		err = change(s)
@@ -43,8 +45,10 @@ func (b *Backend) writeHome(ctx context.Context, path string, change func(*core.
 }
 
 func (b *Backend) writeProject(ctx context.Context, path string, change func(*core.ProjectService) error) Result[FolderSnapshot] {
-	b.mu.Lock()
-	defer b.mu.Unlock()
+	if err := b.lockWrite(); err != nil {
+		return Reply(FolderSnapshot{}, err)
+	}
+	defer b.unlockWrite()
 	s, err := openProject(ctx, path)
 	if err == nil {
 		err = change(s)
@@ -56,11 +60,13 @@ func (b *Backend) writeProject(ctx context.Context, path string, change func(*co
 }
 
 func (b *Backend) writeMachine(ctx context.Context, change func(*core.MachineService) error) Result[MachineSnapshot] {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	file, err := config.MachineFile()
+	if err := b.lockWrite(); err != nil {
+		return Reply(MachineSnapshot{}, err)
+	}
+	defer b.unlockWrite()
+	s, err := machineService()
 	if err == nil {
-		err = change(core.NewMachine(file))
+		err = change(s)
 	}
 	if err != nil {
 		return Reply(MachineSnapshot{}, err)

@@ -89,6 +89,7 @@ func problemText(e *apperr.Error) string {
 }
 
 type Backend struct {
+	jobs       jobRunner
 	mu         sync.Mutex
 	recentFile string
 }
@@ -102,7 +103,9 @@ func New(recentFile string) (*Backend, error) {
 		}
 		recentFile = filepath.Join(dir, brand.Name, recentFileName)
 	}
-	return &Backend{recentFile: recentFile}, nil
+	b := &Backend{recentFile: recentFile}
+	b.jobs.life, b.jobs.stop = context.WithCancel(context.Background())
+	return b, nil
 }
 
 func (b *Backend) ReadFolder(ctx context.Context, path string) Result[FolderSnapshot] {
@@ -112,8 +115,10 @@ func (b *Backend) ReadFolder(ctx context.Context, path string) Result[FolderSnap
 }
 
 func (b *Backend) OpenFolder(ctx context.Context, path string) Result[FolderSnapshot] {
-	b.mu.Lock()
-	defer b.mu.Unlock()
+	if err := b.lockWrite(); err != nil {
+		return Reply(FolderSnapshot{}, err)
+	}
+	defer b.unlockWrite()
 	result := readFolder(ctx, path, false)
 	if result.Error != nil {
 		return result

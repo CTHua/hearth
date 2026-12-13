@@ -12,7 +12,7 @@ import StatusBadge from "./StatusBadge";
 import Toggle from "./Toggle";
 import { setMCP, setRepoChoice, setSkills, setSubagent } from "../lib/api";
 import type { FolderSnapshot, HomeSnapshot, MineSkill, Outcome } from "../lib/api";
-import { useFolder } from "../lib/folder-context";
+import { useApp, useFolder } from "../lib/folder-context";
 import { usageProblem } from "../lib/form-text";
 import { groupChange, groupInvalidMessage, groupSkills } from "../lib/skill-groups";
 import { useAction } from "../lib/use-action";
@@ -103,6 +103,7 @@ function skillRows(skills: MineSkill[], busy: boolean, choose: Choose, refuse: (
 
 export default function MineTab({ home }: MineTabProps) {
   const folder = useFolder();
+  const app = useApp();
   const action = useAction();
   const [where, setWhere] = useState<Where | null>(null);
   const [refusal, setRefusal] = useState<string | null>(null);
@@ -116,11 +117,12 @@ export default function MineTab({ home }: MineTabProps) {
   const teamRepos = home.team.repos ?? [];
   const busy = action.pending;
 
-  const write = async (call: (root: string) => Promise<Outcome<FolderSnapshot>>, unsynced: boolean) => {
-    const result = await action.run(() => call(folder.root), folder.apply);
-    // A choice saved without a refreshed view still needs a sync.
-    if (unsynced && result !== "failed") folder.markUnsynced();
-  };
+  const write = (call: (root: string) => Promise<Outcome<FolderSnapshot>>, unsynced: boolean) =>
+    app.holdClose(async () => {
+      const result = await action.run(() => call(folder.root), folder.apply);
+      // A choice saved without a refreshed view still needs a sync.
+      if (unsynced && result !== "failed") folder.markUnsynced();
+    });
   const choose: Choose = (target, call, unsynced) => {
     setWhere(target);
     setRefusal(null);

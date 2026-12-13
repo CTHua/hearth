@@ -2,6 +2,7 @@ package backend
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"io"
@@ -14,28 +15,38 @@ import (
 )
 
 const (
-	itemRepo       = "repo"
-	itemSkill      = "skill"
-	itemMCP        = "mcp"
-	itemSubagent   = "subagent"
-	syncOK         = "ok"
-	syncPartial    = "partial"
-	syncFailed     = "failed"
-	forceOverwrite = "overwrite"
-	forceDelete    = "delete"
-	forceReplace   = "replace"
+	itemRepo           = "repo"
+	itemSkill          = "skill"
+	itemMCP            = "mcp"
+	itemSubagent       = "subagent"
+	syncOK             = "ok"
+	syncPartial        = "partial"
+	syncFailed         = "failed"
+	forceOverwrite     = "overwrite"
+	forceDelete        = "delete"
+	forceReplace       = "replace"
+	diagnosticPrefix   = "error ["
+	checkoutPrefix     = "modified checkout "
+	checkoutSuffix     = "; use --force to replace it"
+	forceBlockedReason = "Some checkouts could not be verified. Resolve the sync errors and try again."
 )
 
 // SyncResult keeps completed work even when a later item or the refresh fails.
 type SyncResult struct {
-	Status          string          `json:"status"`
-	Done            []SyncItem      `json:"done"`
-	Skipped         []SyncItem      `json:"skipped"`
-	Warnings        []string        `json:"warnings"`
-	Failures        []SyncFailure   `json:"failures"`
-	ForceTargets    []ForceTarget   `json:"forceTargets"`
-	Snapshot        *FolderSnapshot `json:"snapshot"`
-	SnapshotProblem *Problem        `json:"snapshotProblem"`
+	Status      string        `json:"status"`
+	Done        []SyncItem    `json:"done"`
+	Skipped     []SyncItem    `json:"skipped"`
+	Warnings    []string      `json:"warnings"`
+	Failures    []SyncFailure `json:"failures"`
+	PlanChanged bool          `json:"planChanged"`
+	// Forced means the forced pass ran, so confirmed targets may have been
+	// changed even when a later step failed or blocked further forcing.
+	Forced             bool            `json:"forced"`
+	ForceTargets       []ForceTarget   `json:"forceTargets"`
+	ForceBlocked       bool            `json:"forceBlocked"`
+	ForceBlockedReason string          `json:"forceBlockedReason"`
+	Snapshot           *FolderSnapshot `json:"snapshot"`
+	SnapshotProblem    *Problem        `json:"snapshotProblem"`
 }
 
 type SyncItem struct {
@@ -84,23 +95,70 @@ func (r *SyncResult) fail(name string, err error) {
 	r.Failures = append(r.Failures, SyncFailure{Name: name, Category: p.Category, Message: p.Message})
 }
 
-func (b *Backend) SyncHome(ctx context.Context, path string, force bool) SyncResult {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	result := newSyncResult()
-	s, err := openHome(path)
-	if err == nil {
-		var out strings.Builder
-		var diagnostics syncDiagnostics
-		var synced core.SyncResult
-		synced, err = s.Sync(ctx, force, core.Output{Out: &out, Err: &diagnostics})
-		result.homeItems(synced, out.String())
-		if err != nil {
-			result.homeFailures(synced, diagnostics, path)
+// A nonempty list authorizes a forced pass only for these exact paths and actions.
+func reviewedSync(ctx context.Context, confirmed []ForceTarget, run func(bool) (SyncResult, error)) (SyncResult, error) {
+	result, err := run(false)
+	if len(confirmed) == 0 || result.ForceBlocked || ctx.Err() != nil {
+		return result, err
+	}
+	if !slices.Equal(sortedTargets(confirmed), sortedTargets(result.ForceTargets)) {
+		result.PlanChanged = true
+		return result, err
+	}
+	// Core locks each pass separately. External edits between the check and
+	// the forced write can still change a target.
+	final, err := run(true)
+	final.Forced = true
+	seen := make(map[SyncItem]bool)
+	final.Done = mergeUnique(seen, result.Done, final.Done)
+	final.Skipped = mergeUnique(seen, result.Skipped, final.Skipped)
+	final.Warnings = mergeUnique(make(map[string]bool), result.Warnings, final.Warnings)
+	return final, err
+}
+
+func mergeUnique[T comparable](seen map[T]bool, first, second []T) []T {
+	merged := make([]T, 0, len(first)+len(second))
+	for _, pass := range [][]T{first, second} {
+		for _, item := range pass {
+			if !seen[item] {
+				merged = append(merged, item)
+				seen[item] = true
+			}
 		}
 	}
-	result.finish(path, err, readFolder(ctx, path, true))
-	return result
+	return merged
+}
+
+func sortedTargets(targets []ForceTarget) []ForceTarget {
+	return slices.SortedFunc(slices.Values(targets), func(a, b ForceTarget) int {
+		return cmp.Or(strings.Compare(a.Path, b.Path), strings.Compare(a.Action, b.Action))
+	})
+}
+
+func (b *Backend) StartSyncHome(path string, confirmed []ForceTarget) Result[JobStarted] {
+	confirmed = slices.Clone(confirmed)
+	return b.start(jobSyncHome, path, nil, func(ctx context.Context, out core.Output, job *JobResult) error {
+		result, err := reviewedSync(ctx, confirmed, func(force bool) (SyncResult, error) {
+			result := newSyncResult()
+			service, err := openHome(path)
+			if err != nil {
+				return result, err
+			}
+			var transcript strings.Builder
+			var diagnostics syncDiagnostics
+			output := core.Output{Out: io.MultiWriter(out.Out, &transcript), Err: io.MultiWriter(out.Err, &diagnostics)}
+			synced, err := service.Sync(ctx, force, output)
+			result.homeItems(synced, transcript.String())
+			if err != nil {
+				result.homeFailures(synced, diagnostics, path)
+			}
+			return result, err
+		})
+		result.finish(path, err, readFolder(ctx, path, true))
+		job.Sync = &result
+		job.Status = result.Status
+		return err
+	})
 }
 
 func (r *SyncResult) homeItems(s core.SyncResult, out string) {
@@ -141,9 +199,8 @@ func (r *SyncResult) homeItems(s core.SyncResult, out string) {
 type syncDiagnostics []string
 
 func (d *syncDiagnostics) Write(p []byte) (int, error) {
-	const prefix = "error ["
-	if body, ok := bytes.CutPrefix(p, []byte(prefix)); ok {
-		messages := strings.Split(strings.TrimSuffix(string(body), "\n"), "\n"+prefix)
+	if body, ok := bytes.CutPrefix(p, []byte(diagnosticPrefix)); ok {
+		messages := strings.Split(strings.TrimSuffix(string(body), "\n"), "\n"+diagnosticPrefix)
 		*d = append(*d, messages...)
 	}
 	return len(p), nil
@@ -176,29 +233,58 @@ func (r *SyncResult) homeFailures(s core.SyncResult, diagnostics syncDiagnostics
 	}
 }
 
-func (b *Backend) SyncProject(ctx context.Context, path string, force bool) SyncResult {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	result := newSyncResult()
-	s, err := openProject(ctx, path)
-	var synced core.ProjectSyncResult
-	if err == nil {
-		synced, err = s.SyncWithForce(ctx, force, core.Output{Out: io.Discard, Err: io.Discard})
-	}
-	refresh := readFolder(ctx, path, true)
+func (b *Backend) StartSyncProject(path string, confirmed []ForceTarget) Result[JobStarted] {
+	confirmed = slices.Clone(confirmed)
+	return b.start(jobSyncProject, path, nil, func(ctx context.Context, out core.Output, job *JobResult) error {
+		var refresh Result[FolderSnapshot]
+		result, err := reviewedSync(ctx, confirmed, func(force bool) (SyncResult, error) {
+			result := newSyncResult()
+			service, err := openProject(ctx, path)
+			var synced core.ProjectSyncResult
+			if err == nil {
+				synced, err = service.SyncWithForce(ctx, force, out)
+				result.projectFailures(path, synced)
+			} else {
+				result.blockForce()
+			}
+			refresh = readFolder(ctx, path, true)
+			result.projectItems(synced, refresh)
+			return result, err
+		})
+		result.finish(path, err, refresh)
+		job.Sync = &result
+		job.Status = result.Status
+		return err
+	})
+}
+
+func (r *SyncResult) projectFailures(path string, synced core.ProjectSyncResult) {
+	seen := make(map[string]bool)
 	for _, name := range slices.Sorted(maps.Keys(synced.SkillErrors)) {
 		issue := synced.SkillErrors[name]
-		result.fail(name, issue)
-		if dir := modifiedCheckout(issue); dir != "" {
-			target := ForceTarget{Path: dir, Action: forceReplace}
-			if !slices.Contains(result.ForceTargets, target) {
-				result.ForceTargets = append(result.ForceTargets, target)
-			}
-		}
+		r.fail(name, issue)
+		r.projectForceError(issue, seen)
 	}
 	for _, issue := range synced.GeneralErrors {
-		result.fail(path, issue)
+		r.fail(path, issue)
+		// A worktree-level failure can stop core before it checks every skill.
+		r.blockForce()
 	}
+}
+
+func (r *SyncResult) blockForce() {
+	r.ForceBlocked = true
+	r.ForceBlockedReason = forceBlockedReason
+}
+
+func (r *SyncResult) addReplacement(dir string, seen map[string]bool) {
+	if !seen[dir] {
+		seen[dir] = true
+		r.ForceTargets = append(r.ForceTargets, ForceTarget{Path: dir, Action: forceReplace})
+	}
+}
+
+func (r *SyncResult) projectItems(synced core.ProjectSyncResult, refresh Result[FolderSnapshot]) {
 	// Core reports only failures. With no general error it visited every
 	// selected skill, including on a partial success.
 	if synced.SkillErrors != nil && len(synced.GeneralErrors) == 0 && refresh.Data != nil && refresh.Data.Project != nil {
@@ -208,35 +294,40 @@ func (b *Backend) SyncProject(ctx context.Context, path string, force bool) Sync
 				continue
 			}
 			if len(project.Agents) == 0 {
-				result.Skipped = append(result.Skipped, SyncItem{Kind: itemSkill, Name: row.Name})
+				r.Skipped = append(r.Skipped, SyncItem{Kind: itemSkill, Name: row.Name})
 			} else {
-				result.Done = append(result.Done, SyncItem{Kind: itemSkill, Name: row.Name})
+				r.Done = append(r.Done, SyncItem{Kind: itemSkill, Name: row.Name})
 			}
 		}
 	}
-	result.finish(path, err, refresh)
-	return result
 }
 
 // Core wraps the store error with the member name and joins it with link
 // errors. Match the store diagnostic itself, preserving spaces in the path.
-func modifiedCheckout(err error) string {
+func (r *SyncResult) projectForceError(err error, seen map[string]bool) {
 	if joined, ok := err.(interface{ Unwrap() []error }); ok {
 		for _, child := range joined.Unwrap() {
-			if dir := modifiedCheckout(child); dir != "" {
-				return dir
-			}
+			r.projectForceError(child, seen)
 		}
-		return ""
+		return
 	}
 	if child := errors.Unwrap(err); child != nil {
-		return modifiedCheckout(child)
+		r.projectForceError(child, seen)
+		return
 	}
-	path, ok := strings.CutPrefix(err.Error(), "modified checkout ")
+	if dir := checkoutPath(err.Error()); dir != "" {
+		r.addReplacement(dir, seen)
+	} else {
+		r.blockForce()
+	}
+}
+
+func checkoutPath(message string) string {
+	path, ok := strings.CutPrefix(message, checkoutPrefix)
 	if !ok {
 		return ""
 	}
-	path, ok = strings.CutSuffix(path, "; use --force to replace it")
+	path, ok = strings.CutSuffix(path, checkoutSuffix)
 	if !ok {
 		return ""
 	}

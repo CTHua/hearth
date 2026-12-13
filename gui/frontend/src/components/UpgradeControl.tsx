@@ -37,7 +37,7 @@ export default function UpgradeControl({ path, changes, onUpgraded }: UpgradeCon
 
   return (
     <>
-      <Button onClick={() => setShown(changes)}>Upgrade…</Button>
+      <Button write onClick={() => setShown(changes)}>Upgrade…</Button>
       {shown !== null && (
         <ConfirmDialog
           title="Upgrade this Home Repo?"

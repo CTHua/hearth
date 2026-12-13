@@ -7,10 +7,11 @@ export interface FolderActions {
   root: string;
   /** Shows a snapshot a write returned, unless the user has moved on. */
   apply: (snapshot: FolderSnapshot) => void;
-  /** Records a saved choice that no sync has applied yet. */
+  /**
+   * Records a saved choice that no sync has applied yet. The app clears the
+   * mark when a sync of this folder (or Sync all projects) ends with ok.
+   */
   markUnsynced: () => void;
-  /** Clears that mark after a sync whose status is ok. */
-  markSynced: () => void;
   /** Reads the sidebar list again, such as after a project got registered. */
   refreshFolders: () => void;
 }
@@ -29,6 +30,11 @@ export interface AppActions {
   refresh: () => void;
   /** A write was saved, but the view could not be read again afterwards. */
   reportSaved: (problem: Problem) => void;
+  /**
+   * Runs a choice write and the marking after it; a close request waits for
+   * it, so it decides on the marks that write adds.
+   */
+  holdClose: (work: () => Promise<void>) => Promise<void>;
 }
 
 export const AppContext = createContext<AppActions | null>(null);

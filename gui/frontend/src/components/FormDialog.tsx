@@ -5,6 +5,7 @@ import Modal from "./Modal";
 import WriteProblem from "./WriteProblem";
 import Spinner from "./Spinner";
 import type { Problem } from "../lib/api";
+import { useJobBusy } from "../lib/job-context";
 
 export interface FormDialogProps {
   title: string;
@@ -34,9 +35,11 @@ export default function FormDialog({
   children,
 }: FormDialogProps) {
   const formId = useId();
+  const busy = useJobBusy();
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    if (!pending) onSubmit();
+    // Enter in a field submits even when the button is disabled by a job.
+    if (!pending && !busy) onSubmit();
   };
   return (
     <Modal
@@ -50,7 +53,7 @@ export default function FormDialog({
             Cancel
           </Button>
           {/* Outside the form element but owned by it, so Enter in a field submits. */}
-          <Button type="submit" form={formId} variant="primary" disabled={pending}>
+          <Button type="submit" form={formId} variant="primary" disabled={pending} write>
             {submitLabel}
           </Button>
         </>

@@ -44,7 +44,7 @@ function entryRow(
       <Muted mono>{group ? `group of ${entry.memberCount}` : entry.subdir}</Muted>,
       <Muted mono>{entry.url}</Muted>,
       <span className="flex items-center gap-1">
-        <Button small variant="quiet" onClick={() => onUpdate(entry)} ariaLabel={`Update pin of ${entry.name}`}>
+        <Button small variant="quiet" write onClick={() => onUpdate(entry)} ariaLabel={`Update pin of ${entry.name}`}>
           Update pin
         </Button>
         <RemoveButton
@@ -108,7 +108,7 @@ export default function SkillsTab({ home }: SkillsTabProps) {
     <div className="space-y-4">
       <PendingChanges changes={changes} />
       <TeamToolbar>
-        <Button onClick={() => setAdding(true)}>Add external skill…</Button>
+        <Button write onClick={() => setAdding(true)}>Add external skill…</Button>
       </TeamToolbar>
       <DataTable headers={["", "Name", "Pin", "Subdir", "URL", ""]} empty="No external skills in hearth.toml." rows={rows} />
       <p className="text-xs text-neutral-500">
