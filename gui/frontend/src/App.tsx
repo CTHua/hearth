@@ -13,6 +13,7 @@ import OutputPanel from "./components/OutputPanel";
 import PruneControl from "./components/PruneControl";
 import SectionIndex from "./components/SectionIndex";
 import SyncControl from "./components/SyncControl";
+import SyncPreviewControl from "./components/SyncPreviewControl";
 import TitleBar from "./components/TitleBar";
 import UpgradeControl from "./components/UpgradeControl";
 import {
@@ -670,6 +671,7 @@ export default function App() {
                           onUpgraded={onUpgraded}
                         />
                       )}
+                      {content.snapshot.mode === MODE_HOME && <SyncPreviewControl />}
                       <SyncControl mode={content.snapshot.mode} />
                     </Fragment>
                   ) : content?.kind === "machine" ? (

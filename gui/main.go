@@ -173,6 +173,10 @@ func (s *DesktopService) PrunePreview(ctx context.Context) backend.Result[backen
 	return s.backend.PrunePreview(ctx)
 }
 
+func (s *DesktopService) PreviewSyncHome(ctx context.Context, path string) backend.Result[backend.SyncPreview] {
+	return s.backend.PreviewSyncHome(ctx, path)
+}
+
 func (s *DesktopService) JobState() backend.JobState {
 	return s.backend.JobState()
 }
