@@ -12,6 +12,7 @@ import (
 
 	"github.com/CTHua/hearth/internal/apperr"
 	"github.com/CTHua/hearth/internal/brand"
+	"github.com/CTHua/hearth/internal/genfile"
 )
 
 // linkTarget is the relative path a link in dir points to for item.
@@ -78,16 +79,39 @@ func foreignLinkDetail(shown string, dest string) string {
 	return fmt.Sprintf("%s points to %s, which %s does not manage; left unchanged", shown, dest, brand.Name)
 }
 
+type linkPlan struct {
+	status  genfile.Status
+	problem *apperr.Error
+}
+
+func planLink(root, dir string, item Item) linkPlan {
+	current := linkState(root, dir, item)
+	switch current.state {
+	case OK:
+		return linkPlan{status: genfile.Unchanged}
+	case LinkMissing:
+		return linkPlan{status: genfile.Create}
+	case LinkStale:
+		return linkPlan{status: genfile.Update}
+	}
+	// A foreign link is a conflict. Only a symlink in its parent path
+	// prevents us from inspecting the link itself.
+	return linkPlan{
+		status:  blocked(root, dir),
+		problem: apperr.ForRepo(apperr.Category(current.state), item.Name, "%s", current.detail),
+	}
+}
+
 // syncLink creates or repairs the link for item in dir and returns the line
 // to print. Files and links it does not manage are never touched.
 func syncLink(root string, dir string, item Item) (string, error) {
-	current := linkState(root, dir, item)
+	plan := planLink(root, dir, item)
 	shown := dir + pathSeparator + item.Name
 	link := filepath.Join(root, filepath.FromSlash(shown))
-	switch current.state {
-	case OK:
+	switch plan.status {
+	case genfile.Unchanged:
 		return fmt.Sprintf("link %s: ok", shown), nil
-	case LinkMissing:
+	case genfile.Create:
 		if err := os.MkdirAll(filepath.Join(root, filepath.FromSlash(dir)), dirPerm); err != nil {
 			return "", apperr.ForRepo(apperr.PathConflict, item.Name, "cannot create %s: %v", dir, err)
 		}
@@ -95,7 +119,7 @@ func syncLink(root string, dir string, item Item) (string, error) {
 			return "", err
 		}
 		return fmt.Sprintf("link %s: created", shown), nil
-	case LinkStale:
+	case genfile.Update:
 		if err := os.Remove(link); err != nil {
 			return "", apperr.ForRepo(apperr.PathConflict, item.Name, "cannot remove %s: %v", shown, err)
 		}
@@ -104,7 +128,7 @@ func syncLink(root string, dir string, item Item) (string, error) {
 		}
 		return fmt.Sprintf("link %s: updated", shown), nil
 	}
-	return "", apperr.ForRepo(apperr.Category(current.state), item.Name, "%s", current.detail)
+	return "", plan.problem
 }
 
 // createLink never falls back to copying: a copy would silently go stale.
@@ -136,13 +160,33 @@ func symlinkUnsupported(err error) bool {
 // with a path problem is skipped. Only links this package manages are
 // removed; failures are returned per link name.
 func PruneLinks(root string, keep map[string]bool, managed func(root, link, dest string) bool) ([]string, []*apperr.Error) {
+	var removed []string
+	var failed []*apperr.Error
+	prunableLinks(root, keep, managed, func(shown string, problem *apperr.Error) {
+		if problem != nil {
+			failed = append(failed, problem)
+			return
+		}
+		link := filepath.Join(root, filepath.FromSlash(shown))
+		if err := os.Remove(link); err != nil {
+			e := apperr.ForRepo(apperr.PathConflict, filepath.Base(link), "cannot remove %s: %v", shown, err)
+			failed = append(failed, e)
+			return
+		}
+		removed = append(removed, shown)
+	})
+	return removed, failed
+}
+
+// prunableLinks visits candidates and read failures in directory order so
+// PruneLinks can remove each link immediately after checking its target.
+func prunableLinks(root string, keep map[string]bool, managed func(root, link, dest string) bool,
+	visit func(string, *apperr.Error)) {
 	dirs := make([]string, 0, len(entryDirs))
 	for _, dir := range entryDirs {
 		dirs = append(dirs, dir)
 	}
 	sort.Strings(dirs)
-	var removed []string
-	var failed []*apperr.Error
 	for _, dir := range dirs {
 		if dirProblem(root, dir) != "" {
 			continue
@@ -153,7 +197,7 @@ func PruneLinks(root string, keep map[string]bool, managed func(root, link, dest
 			continue
 		}
 		if err != nil {
-			failed = append(failed, apperr.New(apperr.PathConflict, "cannot read %s: %v", dir, err))
+			visit(dir, apperr.New(apperr.PathConflict, "cannot read %s: %v", dir, err))
 			continue
 		}
 		for _, entry := range entries {
@@ -164,18 +208,13 @@ func PruneLinks(root string, keep map[string]bool, managed func(root, link, dest
 			}
 			dest, err := os.Readlink(link)
 			if err != nil {
-				failed = append(failed, apperr.ForRepo(apperr.PathConflict, entry.Name(), "cannot read %s: %v", shown, err))
+				visit(shown, apperr.ForRepo(apperr.PathConflict, entry.Name(), "cannot read %s: %v", shown, err))
 				continue
 			}
 			if !managed(root, link, dest) {
 				continue
 			}
-			if err := os.Remove(link); err != nil {
-				failed = append(failed, apperr.ForRepo(apperr.PathConflict, entry.Name(), "cannot remove %s: %v", shown, err))
-				continue
-			}
-			removed = append(removed, shown)
+			visit(shown, nil)
 		}
 	}
-	return removed, failed
 }

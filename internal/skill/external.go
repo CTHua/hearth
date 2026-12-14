@@ -16,6 +16,7 @@ import (
 	"github.com/CTHua/hearth/internal/checkout"
 	"github.com/CTHua/hearth/internal/config"
 	"github.com/CTHua/hearth/internal/dirswap"
+	"github.com/CTHua/hearth/internal/genfile"
 	"github.com/CTHua/hearth/internal/gitx"
 )
 
@@ -33,6 +34,68 @@ const (
 // way, which a real file system cannot be made to do between two renames.
 var replaceDir = dirswap.Replace
 
+// externalPlan retains the old HEAD for the check against the fresh clone.
+type externalPlan struct {
+	status genfile.Status
+	head   string
+}
+
+// planExternal checks everything known locally. Only a fresh clone can
+// tell us whether the old commit is on the remote and the new pin is valid.
+func planExternal(ctx context.Context, g *gitx.Git, root string, s config.Skill) (externalPlan, error) {
+	rel := VendorDir + pathSeparator + s.Name
+	if problem := dirProblem(root, rel); problem != "" {
+		return externalPlan{}, apperr.ForRepo(apperr.PathConflict, s.Name, "%s", problem)
+	}
+	target := filepath.Join(root, filepath.FromSlash(rel))
+	_, err := os.Lstat(target)
+	if errors.Is(err, fs.ErrNotExist) {
+		return externalPlan{status: genfile.Clone}, nil
+	}
+	if err != nil {
+		return externalPlan{}, apperr.ForRepo(apperr.PathConflict, s.Name, "cannot inspect %s: %v", rel, err)
+	}
+	problem, err := checkout.RootProblem(ctx, g, target, rel)
+	if err != nil {
+		return externalPlan{}, err
+	}
+	if problem != "" {
+		return externalPlan{}, apperr.ForRepo(apperr.PathConflict, s.Name, "%s", problem)
+	}
+	head, detached, err := HeadState(ctx, g, target)
+	if err != nil {
+		return externalPlan{}, err
+	}
+	if head == s.Commit && detached {
+		if e := verifySingle(target, s); e != nil {
+			return externalPlan{}, e
+		}
+		return externalPlan{status: genfile.Unchanged}, nil
+	}
+	if head == "" || !detached {
+		return externalPlan{}, mismatch(s, head, detached, "HEAD is not detached at a commit")
+	}
+	// --no-optional-locks keeps status from refreshing the index, so a
+	// checkout that is left alone stays byte-for-byte the same.
+	status, err := g.Run(ctx, "", "--no-optional-locks", "-C", target, "status", "--porcelain", "--ignored")
+	if err != nil {
+		if ctx.Err() != nil {
+			return externalPlan{}, ctx.Err()
+		}
+		return externalPlan{}, apperr.ForRepo(apperr.PathConflict, s.Name, "git status in %s failed: %v", rel, err)
+	}
+	if strings.TrimSpace(status) != "" {
+		return externalPlan{}, mismatch(s, head, detached, "it has local changes, untracked or ignored files")
+	}
+	return externalPlan{status: genfile.Update, head: head}, nil
+}
+
+func mismatch(s config.Skill, head string, detached bool, reason string) error {
+	rel := VendorDir + pathSeparator + s.Name
+	return apperr.ForRepo(apperr.PinMismatch, s.Name, "%s; %s, so it was left unchanged. Delete %s and run `%s skill sync` to reinstall",
+		pinDetail(rel, head, detached, s.Commit), reason, rel, brand.Name)
+}
+
 // installExternal brings the checkout of s to its pin. A checkout already
 // at the pin is only checked: never fetched. One at another commit is
 // replaced only when nothing local can be lost; see replaceExternal. The
@@ -41,78 +104,40 @@ var replaceDir = dirswap.Replace
 // skill the subdir is checked too; the members of a group are checked one
 // by one by the caller, so one broken member does not fail the others.
 func installExternal(ctx context.Context, g *gitx.Git, root string, s config.Skill, url string, progress io.Writer) (string, error) {
-	rel := VendorDir + pathSeparator + s.Name
-	if problem := dirProblem(root, rel); problem != "" {
-		return "", apperr.ForRepo(apperr.PathConflict, s.Name, "%s", problem)
-	}
-	target := filepath.Join(root, filepath.FromSlash(rel))
-	_, err := os.Lstat(target)
-	if errors.Is(err, fs.ErrNotExist) {
-		err := inTemp(root, s.Name, progress, func(temp string) error {
-			dest := filepath.Join(temp, checkoutDir)
-			if err := CloneAtPin(ctx, g, s, url, dest, progress); err != nil {
-				return err
-			}
-			if err := os.Rename(dest, target); err != nil {
-				return apperr.ForRepo(apperr.PathConflict, s.Name, "cannot move checkout to %s: %v", rel, err)
-			}
-			return nil
-		})
-		if err != nil {
-			return "", err
-		}
-		return fmt.Sprintf("skill %s: installed %s at %s", s.Name, rel, s.Commit), nil
-	}
-	if err != nil {
-		return "", apperr.ForRepo(apperr.PathConflict, s.Name, "cannot inspect %s: %v", rel, err)
-	}
-	problem, err := checkout.RootProblem(ctx, g, target, rel)
+	plan, err := planExternal(ctx, g, root, s)
 	if err != nil {
 		return "", err
 	}
-	if problem != "" {
-		return "", apperr.ForRepo(apperr.PathConflict, s.Name, "%s", problem)
-	}
-	head, detached, err := HeadState(ctx, g, target)
-	if err != nil {
-		return "", err
-	}
-	if head == s.Commit && detached {
-		if e := verifySingle(target, s); e != nil {
-			return "", e
-		}
+	if plan.status == genfile.Unchanged {
 		return fmt.Sprintf("skill %s: already at %s", s.Name, s.Commit), nil
 	}
-	return replaceExternal(ctx, g, root, s, url, head, detached, progress)
-}
-
-// replaceExternal swaps the checkout for a fresh clone at the pin, but only
-// when the old one holds nothing that exists nowhere else: no changes, no
-// untracked or ignored files, a detached HEAD, and a HEAD commit that the
-// fresh clone also has. Otherwise it is pin-mismatch and nothing changes.
-func replaceExternal(ctx context.Context, g *gitx.Git, root string, s config.Skill, url string, head string, detached bool, progress io.Writer) (string, error) {
+	if plan.status == genfile.Update {
+		return replaceExternal(ctx, g, root, s, url, plan.head, progress)
+	}
 	rel := VendorDir + pathSeparator + s.Name
 	target := filepath.Join(root, filepath.FromSlash(rel))
-	mismatch := func(reason string) error {
-		return apperr.ForRepo(apperr.PinMismatch, s.Name, "%s; %s, so it was left unchanged. Delete %s and run `%s skill sync` to reinstall",
-			pinDetail(rel, head, detached, s.Commit), reason, rel, brand.Name)
-	}
-	if head == "" || !detached {
-		return "", mismatch("HEAD is not detached at a commit")
-	}
-	// --no-optional-locks keeps status from refreshing the index, so a
-	// checkout that is left alone stays byte-for-byte the same.
-	status, err := g.Run(ctx, "", "--no-optional-locks", "-C", target, "status", "--porcelain", "--ignored")
-	if err != nil {
-		if ctx.Err() != nil {
-			return "", ctx.Err()
-		}
-		return "", apperr.ForRepo(apperr.PathConflict, s.Name, "git status in %s failed: %v", rel, err)
-	}
-	if strings.TrimSpace(status) != "" {
-		return "", mismatch("it has local changes, untracked or ignored files")
-	}
 	err = inTemp(root, s.Name, progress, func(temp string) error {
+		dest := filepath.Join(temp, checkoutDir)
+		if err := CloneAtPin(ctx, g, s, url, dest, progress); err != nil {
+			return err
+		}
+		if err := os.Rename(dest, target); err != nil {
+			return apperr.ForRepo(apperr.PathConflict, s.Name, "cannot move checkout to %s: %v", rel, err)
+		}
+		return nil
+	})
+	if err != nil {
+		return "", err
+	}
+	return fmt.Sprintf("skill %s: installed %s at %s", s.Name, rel, s.Commit), nil
+}
+
+// replaceExternal also requires the fresh clone to know the old HEAD.
+// Otherwise the swap could lose a local commit even in a clean checkout.
+func replaceExternal(ctx context.Context, g *gitx.Git, root string, s config.Skill, url, head string, progress io.Writer) (string, error) {
+	rel := VendorDir + pathSeparator + s.Name
+	target := filepath.Join(root, filepath.FromSlash(rel))
+	err := inTemp(root, s.Name, progress, func(temp string) error {
 		dest := filepath.Join(temp, checkoutDir)
 		if err := CloneAtPin(ctx, g, s, url, dest, progress); err != nil {
 			return err
@@ -122,7 +147,7 @@ func replaceExternal(ctx context.Context, g *gitx.Git, root string, s config.Ski
 			return err
 		}
 		if !known {
-			return mismatch(fmt.Sprintf("its commit %s is not in %s (a local commit?)", head, url))
+			return mismatch(s, head, true, fmt.Sprintf("its commit %s is not in %s (a local commit?)", head, url))
 		}
 		err = replaceDir(target, dest, filepath.Join(temp, stashDir))
 		var stranded *dirswap.StrandedError

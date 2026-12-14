@@ -68,6 +68,12 @@ func Inspect(ctx context.Context, g *gitx.Git, root string, relPath string, expe
 // that exists but is not a directory. relPath uses "/" separators. It is
 // empty when nothing is wrong, including when part of the path is missing.
 func PathProblem(root string, relPath string) string {
+	detail, _ := CheckPath(root, relPath)
+	return detail
+}
+
+// CheckPath also reports whether a symlink caused the path problem.
+func CheckPath(root string, relPath string) (detail string, symlink bool) {
 	segments := strings.Split(relPath, pathSeparator)
 	current := root
 	for depth, segment := range segments {
@@ -75,20 +81,20 @@ func PathProblem(root string, relPath string) string {
 		shown := strings.Join(segments[:depth+1], pathSeparator)
 		info, err := os.Lstat(current)
 		if errors.Is(err, fs.ErrNotExist) {
-			return ""
+			return "", false
 		}
 		if err != nil {
-			return fmt.Sprintf("cannot inspect %s: %v", shown, err)
+			return fmt.Sprintf("cannot inspect %s: %v", shown, err), false
 		}
 		if info.Mode()&fs.ModeSymlink != 0 {
-			return fmt.Sprintf("%s is a symlink", shown)
+			return fmt.Sprintf("%s is a symlink", shown), true
 		}
 		isParent := depth < len(segments)-1
 		if isParent && !info.IsDir() {
-			return fmt.Sprintf("%s is not a directory", shown)
+			return fmt.Sprintf("%s is not a directory", shown), false
 		}
 	}
-	return ""
+	return "", false
 }
 
 // RootProblem explains why the existing directory target is not the root of

@@ -244,6 +244,31 @@ exit code：`0` 成功；`1` 有 repo、skill 或產生的檔案失敗；`2` 設
 
 `hearth init` 產生的 Home Repo 有自己的 README，寫了完整的檔案格式、規則和錯誤類別，來源在 [`template/home/README.md`](template/home/README.md)。
 
+### 預覽 Home Repo 的同步結果
+
+在 Home Repo 跑 `hearth sync --check` 可以預覽變更，不寫檔、不拿目錄鎖，也不連網。例如，手改 Claude 的 MCP 設定檔後再停用一個 server，sync 仍會更新 Codex 的設定檔。
+
+```text
+$ hearth sync --check
+update           .codex/config.toml
+hand-edited      .mcp.json
+```
+
+| 狀態 | sync 會怎麼做 |
+| --- | --- |
+| `clone` | 嘗試 clone 選取的 repo 或外部 skill。 |
+| `create`、`update`、`delete` | 建立、更新或刪除檔案或連結。外部 skill 的 `update` 表示會嘗試把 checkout 換到新 pin。 |
+| `hand-edited` | 檔案被手改過，或原本就不是 sync 寫的。sync 會跳過並報錯。 |
+| `overwrite` | 加上 `--check --force` 時，預覽會覆寫的手改檔。要強制刪除的檔案會列成 `delete`，附註 `hand-edited`。 |
+| `symlink-blocked` | 路徑上有 symlink，即使加了 `--force` 也拒絕寫入。 |
+| `conflict` | 路徑類型不符、連結不歸 hearth 管理，或替換 checkout 可能遺失本機變更。sync 會保留原狀。 |
+| `invalid` | 選取的 skill 或 subagent 來源無效，sync 會報錯。 |
+| `unchanged` | 不需變更。加上 `--check --verbose` 才會列出。 |
+
+只有 Home Repo 支援預覽。全部都已同步時 exit code 是 `0`，有任何變更或上述問題是 `1`，設定、用法或環境錯誤是 `2`。沒有要列的項目時會印出 `already up to date`。
+
+離線預覽無法保證 clone 或換 pin 一定成功，可能遇到權限問題，或遠端沒有目前的 commit。預覽也假設新 pin 包含每個選取的 `SKILL.md`。如果缺檔，實際 sync 會回報該 skill 無效，跳過原本預計建立的連結。
+
 ## 升級
 
 裝了新版 hearth 之後，在每個 Home Repo 跑：

@@ -3,7 +3,6 @@ package mcp
 import (
 	"fmt"
 	"io"
-	"os"
 	"path/filepath"
 	"slices"
 
@@ -51,6 +50,36 @@ func (t *tally) warn(e *apperr.Error) {
 	t.result.Warned = append(t.result.Warned, fmt.Sprintf("%s (%s)", e.Name, e.Category))
 }
 
+// Plan makes the same per-agent decisions as Sync, without probing PATH or
+// the environment, writing files or changing the state.
+func Plan(home *config.Home, force bool) (genfile.Plan, error) {
+	return planFiles(home, choose(home), force)
+}
+
+func planFiles(home *config.Home, sel selection, force bool) (genfile.Plan, error) {
+	plan, err := genfile.Begin(home.Root, "MCP")
+	if err != nil || plan.Blocked() {
+		return plan, err
+	}
+	for _, tg := range targets {
+		wanted := slices.Contains(home.Personal.Agents, tg.agent)
+		var content []byte
+		if wanted {
+			content, err = tg.render(sel.servers)
+			if err != nil {
+				e := apperr.ForRepo(apperr.Env, tg.rel, "%v", err)
+				plan.Files = append(plan.Files, genfile.File{Path: tg.rel, Status: genfile.Conflict, Problem: e})
+				continue
+			}
+		}
+		f := genfile.Decide(home.Root, tg.rel, wanted, content, plan.State, force)
+		if f.Path != "" {
+			plan.Files = append(plan.Files, f)
+		}
+	}
+	return plan, nil
+}
+
 // Sync writes the file of each chosen agent from the chosen servers and
 // removes the files of agents no longer chosen. Each file is decided on
 // its own: a file is written only when it is missing or still exactly what
@@ -78,91 +107,44 @@ func Sync(home *config.Home, force bool, out io.Writer, errw io.Writer) (Result,
 	if len(sel.servers) > 0 && len(home.Personal.Agents) == 0 {
 		fmt.Fprintf(out, "mcp: servers are enabled but no agent is chosen; choose one with `%s config agents`\n", brand.Name)
 	}
-	if problem := genfile.FileProblem(home.Root, brand.StateFile); problem != "" {
-		t.fail(apperr.ForRepo(apperr.PathConflict, brand.StateFile, "%s; no MCP file was written", problem))
-		return t.result, nil
-	}
-	st, err := genfile.Load(home.Root)
+	plan, err := planFiles(home, sel, force)
 	if err != nil {
 		return Result{}, err
 	}
 	changed := false
-	for _, tg := range targets {
-		wanted := slices.Contains(home.Personal.Agents, tg.agent)
-		line, fileChanged, e := syncFile(home.Root, tg, wanted, sel.servers, st, force)
+	for _, planned := range plan.Files {
+		f, fileChanged, e := planned.Apply(home.Root, plan.State, force, brand.TeamFile)
 		changed = changed || fileChanged
 		if e != nil {
 			t.fail(e)
 			continue
 		}
-		if line != "" {
-			fmt.Fprintln(out, line)
+		switch f.Status {
+		case genfile.DropRecord:
+			continue
+		case genfile.Delete:
+			// .codex/ goes too once it is empty; the root itself never does.
+			if dir := filepath.Dir(f.Path); dir != rootDir {
+				if err := genfile.RemoveIfEmpty(filepath.Join(home.Root, dir)); err != nil {
+					t.fail(apperr.ForRepo(apperr.PathConflict, f.Path, "removed, but cannot remove its empty directory: %v", err))
+					continue
+				}
+			}
+			for _, tg := range targets {
+				if tg.rel == f.Path {
+					fmt.Fprintf(out, "mcp %s: removed (%s is not chosen)\n", f.Path, tg.agent)
+				}
+			}
+		case genfile.Unchanged:
+			fmt.Fprintf(out, "mcp %s: up to date\n", f.Path)
+		default:
+			fmt.Fprintf(out, "mcp %s: wrote %d server(s)\n", f.Path, len(sel.servers))
 		}
 	}
 	if changed {
-		if err := genfile.Save(home.Root, st); err != nil {
+		if err := genfile.Save(home.Root, plan.State); err != nil {
 			t.fail(apperr.ForRepo(apperr.PathConflict, brand.StateFile, "cannot write: %v; the next sync reports the files it wrote as generated-modified", err))
 		}
 	}
 	return t.result, nil
-}
-
-// syncFile brings one generated file in line and updates st. changed
-// reports whether st was changed.
-func syncFile(root string, tg target, wanted bool, servers []config.MCP, st genfile.State, force bool) (string, bool, *apperr.Error) {
-	recorded, managed := st.Files[tg.rel]
-	if !wanted && !managed {
-		return "", false, nil
-	}
-	if problem := genfile.FileProblem(root, tg.rel); problem != "" {
-		return "", false, apperr.ForRepo(apperr.PathConflict, tg.rel, "%s; left unchanged, even with --force", problem)
-	}
-	current, exists, err := genfile.ReadHash(root, tg.rel)
-	if err != nil {
-		return "", false, apperr.ForRepo(apperr.PathConflict, tg.rel, "cannot read: %v", err)
-	}
-	untouched := exists && managed && current == recorded
-	path := filepath.Join(root, filepath.FromSlash(tg.rel))
-	if !wanted {
-		if !exists {
-			delete(st.Files, tg.rel)
-			return "", true, nil
-		}
-		if !untouched && !force {
-			return "", false, modified(tg.rel, "not removed")
-		}
-		if err := os.Remove(path); err != nil {
-			return "", false, apperr.ForRepo(apperr.PathConflict, tg.rel, "cannot remove: %v", err)
-		}
-		delete(st.Files, tg.rel)
-		// .codex/ goes too once it is empty; the root itself never does.
-		if filepath.Dir(tg.rel) != rootDir {
-			if err := genfile.RemoveIfEmpty(filepath.Dir(path)); err != nil {
-				return "", true, apperr.ForRepo(apperr.PathConflict, tg.rel, "removed, but cannot remove its empty directory: %v", err)
-			}
-		}
-		return fmt.Sprintf("mcp %s: removed (%s is not chosen)", tg.rel, tg.agent), true, nil
-	}
-	if exists && !untouched && !force {
-		return "", false, modified(tg.rel, "not overwritten")
-	}
-	content, err := tg.render(servers)
-	if err != nil {
-		return "", false, apperr.ForRepo(apperr.Env, tg.rel, "%v", err)
-	}
-	sum := genfile.Digest(content)
-	if untouched && current == sum {
-		return fmt.Sprintf("mcp %s: up to date", tg.rel), false, nil
-	}
-	if err := genfile.WriteFile(path, content); err != nil {
-		return "", false, apperr.ForRepo(apperr.PathConflict, tg.rel, "cannot write: %v", err)
-	}
-	st.Files[tg.rel] = sum
-	return fmt.Sprintf("mcp %s: wrote %d server(s)", tg.rel, len(servers)), true, nil
-}
-
-func modified(rel string, action string) *apperr.Error {
-	return apperr.ForRepo(apperr.GeneratedModified, rel,
-		"changed since `%s sync` last wrote it, or not written by it; %s. Move your changes into %s, then run `%s sync --force`",
-		brand.Name, action, brand.TeamFile, brand.Name)
 }

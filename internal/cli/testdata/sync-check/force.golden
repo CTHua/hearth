@@ -1,0 +1,3 @@
+delete           .agents/skills/hearth
+delete           .codex/config.toml  hand-edited
+overwrite        .mcp.json
