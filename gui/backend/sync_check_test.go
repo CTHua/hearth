@@ -8,8 +8,11 @@ import (
 
 	"github.com/CTHua/hearth/gui/backend"
 	"github.com/CTHua/hearth/internal/config"
+	"github.com/CTHua/hearth/internal/dirlock"
 	"github.com/CTHua/hearth/internal/gittest"
 	"github.com/CTHua/hearth/internal/mcp"
+	"github.com/CTHua/hearth/internal/skill"
+	"github.com/CTHua/hearth/internal/store"
 )
 
 // syncedHome is a Home Repo that has just synced cleanly for Claude and
@@ -67,6 +70,75 @@ func TestPreviewSyncHomeWritesNothing(t *testing.T) {
 	}
 	if after := files(t, root); !maps.Equal(before, after) {
 		t.Fatal("preview changed the Home Repo")
+	}
+}
+
+func TestPreviewSyncProject(t *testing.T) {
+	env := setup(t)
+	b := env.backend
+	ctx := t.Context()
+	root := t.TempDir()
+	gittest.Git(t, root, "init")
+	pin := skillRemote(t, repoURL, "group/first", "group/second")
+	data(t, b.AddCatalogSkill(ctx, backend.SkillForm{URL: repoURL}))
+	data(t, b.SetProjectSkills(ctx, root, []string{"tools"}, true))
+	rel, err := store.RelPath(repoURL, pin)
+	check(t, err)
+	dir := filepath.Join(env.machineDir, rel)
+
+	before := files(t, root, env.machineDir)
+	preview := data(t, b.PreviewSyncProject(ctx, root))
+	if !slices.Contains(preview.Items, backend.SyncPreviewItem{Path: dir, Status: "clone"}) ||
+		!slices.Contains(preview.Items, backend.SyncPreviewItem{Path: ".agents/skills/first", Status: "create"}) {
+		t.Fatalf("fresh project preview: %+v", preview.Items)
+	}
+	if after := files(t, root, env.machineDir); !maps.Equal(before, after) {
+		t.Fatal("project preview changed the worktree or the personal home")
+	}
+
+	if result := awaitSync(t, b, b.StartSyncProject, root, nil); result.Status != "ok" {
+		t.Fatalf("project sync: %+v", result)
+	}
+	preview = data(t, b.PreviewSyncProject(ctx, root))
+	if len(preview.Items) != 0 || preview.Unchanged == 0 {
+		t.Fatalf("project preview after sync: %+v", preview)
+	}
+
+	write(t, filepath.Join(dir, "group", "first", skill.File), "manually edited tracked file\n")
+	preview = data(t, b.PreviewSyncProject(ctx, root))
+	want := []backend.SyncPreviewItem{{Path: dir, Status: "conflict", Note: "modified"}}
+	if !slices.Equal(preview.Items, want) {
+		t.Fatalf("modified store preview: %+v", preview.Items)
+	}
+}
+
+// A broken personal file under a held lock must report the config error,
+// which shows the preview never probes the lock.
+func TestPreviewSyncProjectIgnoresTheLock(t *testing.T) {
+	env := setup(t)
+	root := t.TempDir()
+	gittest.Git(t, root, "init")
+	file, err := config.MachineFile()
+	check(t, err)
+	write(t, file, "[broken")
+	_, err = dirlock.With(env.machineDir, func() (bool, error) {
+		result := env.backend.PreviewSyncProject(t.Context(), root)
+		if result.Data != nil || result.Error == nil || result.Error.Category != "config" {
+			t.Fatalf("broken personal file under lock: %+v", result.Error)
+		}
+		return true, nil
+	})
+	check(t, err)
+}
+
+func TestPreviewSyncProjectNeedsAProjectRoot(t *testing.T) {
+	b := setup(t).backend
+	project := t.TempDir()
+	gittest.Git(t, project, "init")
+	for _, path := range []string{homeRepo(t), directory(t, filepath.Join(project, "sub"))} {
+		if result := b.PreviewSyncProject(t.Context(), path); result.Data != nil || result.Error == nil {
+			t.Fatalf("preview of %s: %+v", path, result)
+		}
 	}
 }
 

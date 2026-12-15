@@ -177,6 +177,10 @@ func (s *DesktopService) PreviewSyncHome(ctx context.Context, path string) backe
 	return s.backend.PreviewSyncHome(ctx, path)
 }
 
+func (s *DesktopService) PreviewSyncProject(ctx context.Context, path string) backend.Result[backend.SyncPreview] {
+	return s.backend.PreviewSyncProject(ctx, path)
+}
+
 func (s *DesktopService) JobState() backend.JobState {
 	return s.backend.JobState()
 }

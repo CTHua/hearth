@@ -350,10 +350,16 @@ func TestSyncCheckErrorsAndHelp(t *testing.T) {
 		machineRun(t, home, args...).expect(t, exitBad, "error [usage]")
 	}
 	outside := t.TempDir()
-	for _, args := range [][]string{{"sync", "--check"}, {"sync", "--check", "--all"}} {
-		got := machineRun(t, outside, args...)
+	gotOutside := machineRun(t, outside, "sync", "--check")
+	gotOutside.expect(t, exitBad, "error [usage]")
+	if want := machineRun(t, outside, "sync").stderr; gotOutside.stderr != want {
+		t.Fatalf("outside a worktree: %q, want %q", gotOutside.stderr, want)
+	}
+	repo, _ := personalRepo(t)
+	for _, dir := range []string{home, outside, repo} {
+		got := machineRun(t, dir, "sync", "--check", "--all")
 		got.expect(t, exitBad, "error [usage]")
-		if !strings.Contains(got.stderr, "Home Repo") || !strings.Contains(got.stderr, "--check") {
+		if !strings.Contains(got.stderr, "--all") || !strings.Contains(got.stderr, "--check") {
 			t.Fatal(got.stderr)
 		}
 	}

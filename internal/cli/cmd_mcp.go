@@ -278,8 +278,13 @@ func syncArgs(s streams, args []string, name string) (bool, bool, error) {
 	return *force, false, nil
 }
 
-const syncCheckHelp = "--check works only in a Home Repo. It previews sync offline without writing or locking.\n" +
+const checkAllError = "sync --check does not support --all"
+
+const syncCheckHelp = "--check previews sync offline without writing or locking.\n" +
+	"In personal projects it covers only the current worktree and does not support --all.\n" +
+	"Paths outside the worktree are absolute, including the store and shared Git exclude file.\n" +
 	"Add --verbose to include unchanged paths, or --force to preview forced changes.\n" +
+	"Checkouts yet to be cloned or replaced are assumed to contain each selected SKILL.md.\n" +
 	"Clones and pin updates may fail. If a new pin lacks SKILL.md, sync skips its planned link.\n" +
 	"Exit 0 if up to date, 1 for changes or problems, 2 for config, usage or environment errors.\n"
 
@@ -290,6 +295,12 @@ func runSync(ctx context.Context, s streams, g globals, args []string) error {
 	verbose := fs.Bool(flagVerbose, false, "")
 	positional, help, err := parseArgs(fs, args)
 	if err != nil {
+		// Diagnose the unsupported combination in either order. Leave
+		// ordinary Home Repo flag errors (including --all) as parsed.
+		all := fs.Bool("all", false, "")
+		if _, _, retryErr := parseArgs(fs, args); retryErr == nil && *check && *all {
+			return apperr.New(apperr.Usage, checkAllError)
+		}
 		return err
 	}
 	if help {

@@ -18,15 +18,23 @@ func openHome(path string) (*core.Service, error) {
 }
 
 func openProject(ctx context.Context, path string) (*core.ProjectService, error) {
-	_, err := findRoot(path, true)
-	if err == nil {
-		return nil, apperr.New(apperr.Usage, "choose a personal project outside a Home Repo")
-	}
-	var outside *config.NoRootError
-	if !errors.As(err, &outside) {
+	if err := outsideHome(path); err != nil {
 		return nil, err
 	}
 	return projectService(ctx, path, true)
+}
+
+// outsideHome rejects a path inside a Home Repo, where project actions do not apply.
+func outsideHome(path string) error {
+	_, err := findRoot(path, true)
+	if err == nil {
+		return apperr.New(apperr.Usage, "choose a personal project outside a Home Repo")
+	}
+	var outside *config.NoRootError
+	if !errors.As(err, &outside) {
+		return err
+	}
+	return nil
 }
 
 func (b *Backend) writeHome(ctx context.Context, path string, change func(*core.Service) error) Result[FolderSnapshot] {

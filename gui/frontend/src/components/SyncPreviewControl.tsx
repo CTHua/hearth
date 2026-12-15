@@ -6,7 +6,7 @@ import DataTable from "./DataTable";
 import Modal from "./Modal";
 import Spinner from "./Spinner";
 import WriteProblem from "./WriteProblem";
-import { JOB_SYNC_HOME, MODE_HOME, previewSyncHome, startSync } from "../lib/api";
+import { JOB_SYNC_HOME, JOB_SYNC_PROJECT, MODE_HOME, previewSync, startSync } from "../lib/api";
 import type { Problem, SyncPreview } from "../lib/api";
 import { COMMAND_GROUPS, useCommands, useMounted, usePalette } from "../lib/command-context";
 import { useFolder } from "../lib/folder-context";
@@ -32,8 +32,13 @@ type Step =
   | { kind: "empty"; unchanged: number }
   | { kind: "confirm"; preview: SyncPreview };
 
-/** Preview sync: an offline read of what a Home Repo sync would change, then a confirm that starts it. */
-export default function SyncPreviewControl() {
+export interface SyncPreviewControlProps {
+  /** MODE_HOME or MODE_PROJECT; picks the Home Repo or the personal project preview and sync. */
+  mode: string;
+}
+
+/** Preview sync: an offline read of what a sync would change, then a confirm that starts it. */
+export default function SyncPreviewControl({ mode }: SyncPreviewControlProps) {
   const folder = useFolder();
   const tracker = useJobTracker();
   const palette = usePalette();
@@ -43,7 +48,7 @@ export default function SyncPreviewControl() {
 
   const preview = async () => {
     setReading(true);
-    const outcome = await previewSyncHome(folder.root);
+    const outcome = await previewSync(mode, folder.root);
     // The user left this folder while the preview read: nothing to show here.
     if (!mounted()) return;
     setReading(false);
@@ -68,8 +73,8 @@ export default function SyncPreviewControl() {
   );
 
   const confirm = async (): Promise<Problem | null> => {
-    const outcome = await tracker.start(() => startSync(MODE_HOME, folder.root, []), {
-      kind: JOB_SYNC_HOME,
+    const outcome = await tracker.start(() => startSync(mode, folder.root, []), {
+      kind: mode === MODE_HOME ? JOB_SYNC_HOME : JOB_SYNC_PROJECT,
       path: folder.root,
     });
     return outcome.ok ? null : outcome.error;
@@ -93,7 +98,7 @@ export default function SyncPreviewControl() {
           onConfirm={confirm}
           onClose={close}
         >
-          <PreviewBody preview={step.preview} />
+          <PreviewBody preview={step.preview} home={mode === MODE_HOME} />
         </ConfirmDialog>
       )}
     </>
@@ -104,7 +109,7 @@ function unchangedLine(unchanged: number): string {
   return `${unchanged} ${unchanged === 1 ? "path" : "paths"} unchanged`;
 }
 
-function PreviewBody({ preview }: { preview: SyncPreview }) {
+function PreviewBody({ preview, home }: { preview: SyncPreview; home: boolean }) {
   const items = preview.items ?? [];
   return (
     <>
@@ -121,8 +126,10 @@ function PreviewBody({ preview }: { preview: SyncPreview }) {
       />
       {preview.unchanged > 0 && <p>{unchangedLine(preview.unchanged)}</p>}
       <p className="text-muted">
-        Offline preview: sync still fetches, so clones and skill pin updates can fail on network or access errors.
-        Hand-edited files are skipped; sync offers Force afterwards.
+        Offline preview: sync still fetches, so clones and skill pin updates can fail on network or access errors.{" "}
+        {home
+          ? "Hand-edited files are skipped; sync offers Force afterwards."
+          : "Modified store checkouts are skipped; if nothing else blocks the sync, it offers Force afterwards."}
       </p>
     </>
   );
@@ -139,7 +146,7 @@ function EmptyDialog({ unchanged, onClose }: { unchanged: number; onClose: () =>
         </Button>
       }
     >
-      <p>Sync would not change anything in this Home Repo.</p>
+      <p>Sync would not change anything here.</p>
       {unchanged > 0 && <p className="text-muted">{unchangedLine(unchanged)}</p>}
     </Modal>
   );

@@ -348,9 +348,10 @@ export function prunePreview(): Promise<Outcome<PrunePlan>> {
   return settle(() => DesktopService.PrunePreview());
 }
 
-/** An offline read: what a Home Repo sync of path would change now. */
-export function previewSyncHome(path: string): Promise<Outcome<SyncPreview>> {
-  return settle(() => DesktopService.PreviewSyncHome(path));
+/** An offline read: what a sync of path would change now. mode is MODE_HOME or MODE_PROJECT. */
+export function previewSync(mode: string, path: string): Promise<Outcome<SyncPreview>> {
+  if (mode === MODE_HOME) return settle(() => DesktopService.PreviewSyncHome(path));
+  return settle(() => DesktopService.PreviewSyncProject(path));
 }
 
 /** expected is the list the user confirmed; a different list comes back as plan with planChanged. */

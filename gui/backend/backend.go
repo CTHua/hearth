@@ -170,28 +170,37 @@ func homeService(root string) (*core.Service, error) {
 }
 
 func projectService(ctx context.Context, path string, exactRoot bool) (*core.ProjectService, error) {
-	path, err := filepath.Abs(path)
-	if err != nil {
-		return nil, err
-	}
-	git, err := gitx.New(ctx)
-	if err != nil {
-		return nil, err
-	}
-	wt, err := git.Project(ctx, path)
-	if err != nil {
-		return nil, err
-	}
-	if exactRoot {
-		if err := requireRoot(path, wt.Root); err != nil {
-			return nil, err
-		}
-	}
-	file, err := config.MachineFile()
+	git, wt, file, err := projectWorktree(ctx, path, exactRoot)
 	if err != nil {
 		return nil, err
 	}
 	return core.NewProject(git, wt, file)
+}
+
+// projectWorktree resolves the worktree and personal file behind path.
+func projectWorktree(ctx context.Context, path string, exactRoot bool) (*gitx.Git, gitx.Worktree, string, error) {
+	path, err := filepath.Abs(path)
+	if err != nil {
+		return nil, gitx.Worktree{}, "", err
+	}
+	git, err := gitx.New(ctx)
+	if err != nil {
+		return nil, gitx.Worktree{}, "", err
+	}
+	wt, err := git.Project(ctx, path)
+	if err != nil {
+		return nil, gitx.Worktree{}, "", err
+	}
+	if exactRoot {
+		if err := requireRoot(path, wt.Root); err != nil {
+			return nil, gitx.Worktree{}, "", err
+		}
+	}
+	file, err := config.MachineFile()
+	if err != nil {
+		return nil, gitx.Worktree{}, "", err
+	}
+	return git, wt, file, nil
 }
 
 func readFolder(ctx context.Context, path string, exactRoot bool) Result[FolderSnapshot] {

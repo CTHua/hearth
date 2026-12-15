@@ -87,8 +87,10 @@ commands:
                              clone the chosen repos that are not cloned
                              yet, then skill sync, mcp sync and subagent
                              sync; --force is for MCP and subagents;
-                             --check lists what sync would change in a home
-                             repo, offline and without writing, and
+                             --check previews changes offline without writing.
+                             In personal mode it covers the current worktree
+                             only (no --all). Store and Git exclude paths are
+                             absolute. New clones are assumed valid.
                              --verbose adds unchanged paths
   config protocol [ssh|https]
                              show or set your protocol in %[3]s

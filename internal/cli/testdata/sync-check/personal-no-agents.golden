@@ -1,0 +1,3 @@
+delete           .agents/skills/demo
+delete           .claude/skills/demo
+update           /work/.git/info/exclude
