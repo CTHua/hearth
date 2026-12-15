@@ -38,7 +38,7 @@ const (
 var entryDirs = map[string]string{
 	config.AgentClaude:  ".claude/skills",
 	config.AgentCodex:   ".agents/skills",
-	config.AgentCopilot: ".copilot/skills",
+	config.AgentCopilot: ".vscode/copilot-custom-skills",
 }
 
 // managedRoots are where the links this package creates point; a link that
