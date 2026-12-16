@@ -14,10 +14,22 @@ import { useApp, useFolder } from "../lib/folder-context";
 import { shortSha } from "../lib/format";
 import { useModifiedCheckouts } from "../lib/job-context";
 import { usageProblem } from "../lib/form-text";
+import { useGroupOpen } from "../lib/group-open";
+import type { GroupOpen } from "../lib/group-open";
 import { classify, countHealth, needsLook } from "../lib/health";
 import { PROJECT_SECTION } from "../lib/sections";
 import { projectSkillHealth } from "../lib/view-health";
-import { groupChange, groupInvalidMessage, groupSkills } from "../lib/skill-groups";
+import {
+  groupAllOff,
+  groupAllOn,
+  groupInvalidMessage,
+  groupNeedLook,
+  groupSkills,
+  groupState,
+  groupStatusText,
+  groupToggle,
+} from "../lib/skill-groups";
+import type { GroupWrite } from "../lib/skill-groups";
 import { useAction } from "../lib/use-action";
 
 const NOTHING_TO_LOOK_AT = "Nothing needs a look here.";
@@ -98,8 +110,10 @@ function cards(
   problemsOnly: boolean,
   modified: ReadonlyMap<string, string>,
   actions: RowActions,
+  groups: GroupOpen,
 ): ReactElement[] {
-  const visible = (skill: ProjectSkill) => !problemsOnly || needsLook(classify(projectSkillHealth(skill, modified)));
+  const health = (skill: ProjectSkill) => classify(projectSkillHealth(skill, modified));
+  const visible = (skill: ProjectSkill) => !problemsOnly || needsLook(health(skill));
   return groupSkills(skills).flatMap((line) => {
     if (line.kind === "skill") {
       // Members are drawn inside their group's card.
@@ -108,29 +122,40 @@ function cards(
     }
     const shown = line.members.filter(visible);
     if (shown.length === 0) return [];
-    // The switch and its names come from every member, whatever the filter hides.
-    const on = line.members.filter((member) => member.enabled).length;
-    const total = line.members.length;
+    // State, counts and names come from every member, whatever the filter hides.
+    const isOn = (member: ProjectSkill) => member.enabled;
+    const state = groupState(line.members, isOn);
+    const send = (change: GroupWrite | null) => {
+      if (change !== null) actions.setSkills(change.names, change.on);
+    };
     const toggle = () => {
-      const change = groupChange(line.members, (member) => member.enabled);
+      if (state === "mixed") return;
+      const change = groupToggle(line.members, isOn);
       if (change === null) {
         actions.refuse(groupInvalidMessage(line.group));
         return;
       }
-      actions.setSkills(change.names, change.on);
+      send(change);
     };
     const pinned = line.members.some((member) => member.projectPin);
     return [
       <GroupCard
         key={`group:${line.group}`}
         name={line.group}
-        on={on}
-        total={total}
+        state={state}
+        status={groupStatusText(line.members, isOn)}
+        needLook={groupNeedLook(line.members, health)}
+        open={problemsOnly || groups.isOpen(line.group)}
+        forcedOpen={problemsOnly}
+        onOpenChange={(open) => groups.setOpen(line.group, open)}
+        busy={actions.busy}
+        onAllOn={() => send(groupAllOn(line.members, isOn))}
+        onAllOff={() => send(groupAllOff(line.members, isOn))}
         actions={pinButtons(line.group, pinned, actions)}
         control={
           <Toggle
-            checked={on === total && total > 0}
-            mixed={on > 0 && on < total}
+            checked={state === "on"}
+            mixed={state === "mixed"}
             label={`Use group ${line.group}`}
             disabled={actions.busy}
             onChange={toggle}
@@ -150,6 +175,7 @@ export default function ProjectView({ project, problemsOnly, onProblemsOnly }: P
   const [refusal, setRefusal] = useState<string | null>(null);
   const [pinning, setPinning] = useState<string | null>(null);
   const modified = useModifiedCheckouts(folder.root);
+  const groups = useGroupOpen(folder.root);
   const skills = project.skills ?? [];
   const agents = project.agents ?? [];
   const on = skills.filter((skill) => skill.enabled).length;
@@ -181,7 +207,7 @@ export default function ProjectView({ project, problemsOnly, onProblemsOnly }: P
     unpin: (entry) => write((root) => unpinProjectSkill(root, entry), false),
   };
   const problem = refusal !== null ? usageProblem(refusal) : action.problem;
-  const shown = cards(skills, problemsOnly, modified, actions);
+  const shown = cards(skills, problemsOnly, modified, actions, groups);
 
   return (
     <div className="min-h-0 flex-1 space-y-7 overflow-y-auto px-8 py-4">

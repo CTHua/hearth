@@ -1,24 +1,97 @@
 // Mirrors groupLines in internal/tui/group.go: a title row goes before each
 // run of skills that share a group; ungrouped skills stand alone.
+//
+// A pure module: no React or DOM, so it can be compiled alone and asserted on
+// in node.
+//
+// The group switch differs from the TUI on purpose. In the TUI (groupChange in
+// internal/tui/group.go), space on a mixed group first turns on the valid
+// members that are off, and only turns members off when none can be turned on;
+// the members are always in view there. The GUI collapses groups, so a mixed
+// group's switch is locked rather than overwrite choices the user cannot see:
+// the user expands the group and switches members, or uses All on / All off.
+
+import { needsLook } from "./health";
+import type { Health } from "./health";
 
 export type SkillLine<T> =
   | { kind: "group"; group: string; members: T[] }
   | { kind: "skill"; skill: T; grouped: boolean };
 
+/** What a group's header reads and its switch does. */
+export type GroupState = "on" | "off" | "mixed";
+
+/** One write: the member names to turn on or off. */
+export interface GroupWrite {
+  names: string[];
+  on: boolean;
+}
+
+interface Member {
+  name: string;
+  /** Why it cannot be turned on; empty when it can. */
+  invalid: string;
+}
+
+function canTurnOn<T extends Member>(member: T, isOn: (member: T) => boolean): boolean {
+  return !isOn(member) && member.invalid === "";
+}
+
 /**
- * What switching a group's title row does, as groupChange in
- * internal/tui/group.go: turn on every valid member that is off, or when
- * none is, turn off the ones that are on. null means nothing can change.
+ * off: no member is on. on: at least one is on and none is off that could be
+ * turned on, so invalid members that are off do not keep a group mixed.
+ * Otherwise mixed.
  */
-export function groupChange<T extends { name: string; invalid: string }>(
-  members: readonly T[],
-  isOn: (member: T) => boolean,
-): { names: string[]; on: boolean } | null {
-  const off = members.filter((member) => !isOn(member) && member.invalid === "").map((member) => member.name);
-  if (off.length > 0) return { names: off, on: true };
-  const on = members.filter(isOn).map((member) => member.name);
-  if (on.length > 0) return { names: on, on: false };
-  return null;
+export function groupState<T extends Member>(members: readonly T[], isOn: (member: T) => boolean): GroupState {
+  if (!members.some(isOn)) return "off";
+  if (members.some((member) => canTurnOn(member, isOn))) return "mixed";
+  return "on";
+}
+
+/** All on: turn on every member that is off and not invalid; null when there is none. */
+export function groupAllOn<T extends Member>(members: readonly T[], isOn: (member: T) => boolean): GroupWrite | null {
+  const names = members.filter((member) => canTurnOn(member, isOn)).map((member) => member.name);
+  return names.length === 0 ? null : { names, on: true };
+}
+
+/** All off: turn off every member that is on; null when there is none. */
+export function groupAllOff<T extends Member>(members: readonly T[], isOn: (member: T) => boolean): GroupWrite | null {
+  const names = members.filter(isOn).map((member) => member.name);
+  return names.length === 0 ? null : { names, on: false };
+}
+
+/**
+ * What the group switch writes: an on group turns its members off, an off
+ * group turns on every member that is not invalid. null when the group is
+ * mixed (the switch is locked) or off with no member that can be turned on
+ * (show groupInvalidMessage).
+ */
+export function groupToggle<T extends Member>(members: readonly T[], isOn: (member: T) => boolean): GroupWrite | null {
+  switch (groupState(members, isOn)) {
+    case "on":
+      return groupAllOff(members, isOn);
+    case "off":
+      return groupAllOn(members, isOn);
+    case "mixed":
+      return null;
+  }
+}
+
+/** The header's status: On, Off, or "<on> of <members> on", counting invalid members too. */
+export function groupStatusText<T extends Member>(members: readonly T[], isOn: (member: T) => boolean): string {
+  switch (groupState(members, isOn)) {
+    case "on":
+      return "On";
+    case "off":
+      return "Off";
+    case "mixed":
+      return `${members.filter(isOn).length} of ${members.length} on`;
+  }
+}
+
+/** How many members need a look, by the same rule as Problems only. */
+export function groupNeedLook<T>(members: readonly T[], health: (member: T) => Health): number {
+  return members.filter((member) => needsLook(health(member))).length;
 }
 
 /** internal/tui/model.go msgGroupInvalid. */
