@@ -21,6 +21,37 @@ branch = "main"
 `
 )
 
+func TestRepoGroups(t *testing.T) {
+	for _, c := range []struct {
+		path  string
+		group string
+		match bool
+	}{
+		{"products/client", "", false},
+		{"products/client/api", "client", true},
+		{"products/Client/mobile/app", "Client/mobile", true},
+		{"products/client2/web", "client2", false},
+		{"products/team/client/tools", "team/client", false},
+	} {
+		repo := config.Repo{Path: c.path}
+		if got := repo.Group(); got != c.group {
+			t.Errorf("%s: group %q, want %q", c.path, got, c.group)
+		}
+		if got := repo.InGroup("CLIENT"); got != c.match {
+			t.Errorf("%s: InGroup(CLIENT) = %v", c.path, got)
+		}
+	}
+}
+
+func TestRepoGroupSegmentsFollowNameRules(t *testing.T) {
+	for _, segment := range []string{"", ".", "..", "a..b", "a_b-2", "bad name", ".hidden", "9"} {
+		group := "client/" + segment + "/mobile"
+		if (config.RepoGroupProblem(group) == "") != (config.NameProblem(segment) == "") {
+			t.Errorf("group %q and name %q differ in validity", group, segment)
+		}
+	}
+}
+
 // chosenNames lists the team repos home's personal file chooses.
 func chosenNames(home *config.Home) []string {
 	var names []string

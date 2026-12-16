@@ -37,6 +37,42 @@ func (m *Model) skillLines() []skillLine {
 	return groupLines(groups)
 }
 
+// repoLines are the repo rows, with a title row before each group; their
+// indexes are in snap.repos, whose groups are already together. Mine and
+// the team Repos tab share them.
+func (m *Model) repoLines() []skillLine {
+	groups := make([]string, 0, len(m.snap.repos))
+	for _, row := range m.snap.repos {
+		groups = append(groups, row.Group)
+	}
+	return groupLines(groups)
+}
+
+// repoMembers are the repos of a title row's group.
+func (m *Model) repoMembers(line skillLine) []member {
+	members := make([]member, 0, len(line.members))
+	for _, i := range line.members {
+		row := m.snap.repos[i]
+		members = append(members, member{name: row.Repo.Name, enabled: row.Chosen})
+	}
+	return members
+}
+
+// toggleRepoGroup chooses every member of the group that is not chosen;
+// when all are, it stops choosing them. Either is one write, and only the
+// members whose choice changes are sent: core refuses to disable a repo
+// that is not chosen.
+func (m *Model) toggleRepoGroup(line skillLine) {
+	off, on := groupChange(m.repoMembers(line))
+	if len(off) > 0 {
+		added, err := m.actions.EnableRepos(off)
+		m.finishChoice(onSuccess([]string{fmt.Sprintf("enabled: %s (saved to %s)", core.LabelList(added), brand.LocalFile)}, err), err)
+		return
+	}
+	removed, err := m.actions.DisableRepos(on)
+	m.finishChoice(onSuccess([]string{fmt.Sprintf("disabled: %s (saved to %s)", core.LabelList(removed), brand.LocalFile)}, err), err)
+}
+
 // groupMembers are the skills of a title row's group.
 func (m *Model) groupMembers(line skillLine) []member {
 	members := make([]member, 0, len(line.members))
@@ -65,10 +101,10 @@ func (m *Model) toggleGroup(line skillLine) {
 }
 
 // mineRow says which group a Mine row is in and its index there; a skill
-// row's index is in skillLines.
+// row's index is in skillLines, a repo row's in repoLines.
 func (m *Model) mineRow(row int) (section, int) {
 	reposStart := optionCount + agentRows
-	skillsStart := reposStart + len(m.snap.repos)
+	skillsStart := reposStart + len(m.repoLines())
 	serversStart := skillsStart + len(m.skillLines())
 	subagentsStart := serversStart + len(m.snap.servers)
 	switch {
@@ -119,7 +155,12 @@ func (m *Model) mineKey(msg tea.KeyPressMsg) tea.Cmd {
 		if m.busy() {
 			return nil
 		}
-		row := m.snap.repos[index]
+		line := m.repoLines()[index]
+		if line.skill < 0 {
+			m.toggleRepoGroup(line)
+			return nil
+		}
+		row := m.snap.repos[line.skill]
 		m.toggleChoice(row.Repo.Name, row.Chosen, m.actions.EnableRepos, m.actions.DisableRepos)
 	case sectionSkills:
 		line := m.skillLines()[index]

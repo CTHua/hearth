@@ -32,6 +32,7 @@ type Mine struct {
 
 type MineRepo struct {
 	Name     string `json:"name"`
+	Group    string `json:"group"`
 	Path     string `json:"path"`
 	Selected bool   `json:"selected"`
 	Status   string `json:"status"`
@@ -75,6 +76,7 @@ type Team struct {
 
 type TeamRepo struct {
 	Name        string `json:"name"`
+	Group       string `json:"group"`
 	Branch      string `json:"branch"`
 	Description string `json:"description"`
 	Status      string `json:"status"`

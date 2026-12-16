@@ -228,6 +228,11 @@ export function setRepoChoice(path: string, name: string, on: boolean): FolderWr
   return settle(() => DesktopService.SetRepoChoice(path, name, on));
 }
 
+/** A repo group's switch: several choices in one write. Off takes only chosen names, on only names not chosen. */
+export function setRepoChoices(path: string, names: string[], on: boolean): FolderWrite {
+  return settle(() => DesktopService.SetRepoChoices(path, names, on));
+}
+
 /** A whole group is turned on or off by passing every member's name. */
 export function setSkills(path: string, names: string[], on: boolean): FolderWrite {
   return settle(() => DesktopService.SetSkills(path, names, on));

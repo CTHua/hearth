@@ -225,6 +225,7 @@ func (m *Model) rowText() string {
 	team := m.snap.home.Team
 	switch m.tab {
 	case tabRepos:
+		// Title lines are not rows there, so row indexes snap.repos.
 		repo := m.snap.repos[row]
 		return cmp.Or(repo.Repo.URL, repo.Status.Detail)
 	case tabSkills:
@@ -235,7 +236,12 @@ func (m *Model) rowText() string {
 	group, index := m.mineRow(row)
 	switch group {
 	case sectionRepos:
-		repo := m.snap.repos[index]
+		// A group's title row has no URL of its own.
+		line := m.repoLines()[index]
+		if line.skill < 0 {
+			return ""
+		}
+		repo := m.snap.repos[line.skill]
 		return cmp.Or(repo.Repo.URL, repo.Status.Detail)
 	case sectionSkills:
 		line := m.skillLines()[index]

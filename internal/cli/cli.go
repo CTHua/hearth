@@ -28,12 +28,15 @@ commands:
   ui                         open the terminal UI; stdin and stdout must be
                              terminals
   init <dir>                 create a new home repo in a missing or empty <dir>
-  clone [<name>...]          clone the listed repos that are not cloned yet;
-                             with no names, the repos chosen in
+  clone [--group <group>]... [<name>...]
+                             clone named repos and all repos under each
+                             products/<group>/, skipping existing clones;
+                             with no names or groups, the repos chosen in
                              %[3]s (every repo when it has no
                              repos key)
-  repo add <url> [--name <name>] [--path <path>] [--branch <branch>] [--description <text>]
-                             add a repo to %[2]s
+  repo add <url> [--name <name>] [--group <group> | --path <path>] [--branch <branch>] [--description <text>]
+                             add a repo to %[2]s; --group sets the path
+                             to products/<group>/<name>
   repo remove <name>         remove a repo from %[2]s; the checkout is kept
   repo describe <name> <text>
                              set what a repo is for in %[2]s; an empty

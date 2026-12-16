@@ -12,6 +12,7 @@ import (
 // The desktop and terminal forms accept the same fields and show the same diagnostics.
 const (
 	msgURLRequired = "the URL is required"
+	msgNoRepoNames = "no repo names given"
 	msgMCPBoth     = "fill command for a stdio server or URL for an http one, not both"
 	msgMCPNeither  = "fill command for a stdio server or URL for an http one"
 	msgMCPEnvOnURL = "env vars are for stdio servers; give an http server's token with `%s mcp add --url`"
@@ -20,6 +21,7 @@ const (
 type RepoForm struct {
 	URL         string `json:"url"`
 	Name        string `json:"name"`
+	Group       string `json:"group"`
 	Path        string `json:"path"`
 	Branch      string `json:"branch"`
 	Description string `json:"description"`
@@ -52,7 +54,10 @@ func (f RepoForm) params() (core.AddRepoParams, error) {
 	if url == "" {
 		return core.AddRepoParams{}, apperr.New(apperr.Usage, msgURLRequired)
 	}
-	return core.AddRepoParams{URL: url, Name: optional(f.Name), Path: optional(f.Path), Branch: optional(f.Branch), Description: optional(f.Description)}, nil
+	return core.AddRepoParams{
+		URL: url, Name: optional(f.Name), Group: optional(f.Group), Path: optional(f.Path),
+		Branch: optional(f.Branch), Description: optional(f.Description),
+	}, nil
 }
 
 func (f SkillForm) params() (core.AddSkillParams, error) {

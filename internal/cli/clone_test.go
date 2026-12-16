@@ -201,6 +201,81 @@ func TestCloneSelectsNamesInTeamFileOrder(t *testing.T) {
 	}
 }
 
+func TestCloneGroupIncludesSubgroupsAndIgnoresChoices(t *testing.T) {
+	entries := simple(t, "api", "app1", "web")
+	entries[0].path = "products/client/api"
+	entries[1].path = "products/client/mobile/app1"
+	entries[2].path = "products/client2/web"
+	home := homeWith(t, entries...)
+	choose(t, home, `repos = ["web"] # keep this comment`)
+	before := read(t, localFile(home))
+	for _, group := range []string{"Client", "client"} {
+		r := run(t, "-C", home, "clone", "--group", group)
+		r.expect(t, exitOK, "")
+		if !exists(product(home, "client/api/.git")) || !exists(product(home, "client/mobile/app1/.git")) || exists(product(home, "client2")) {
+			t.Fatalf("wrong checkouts for %s:\n%s", group, r.stdout)
+		}
+		if group == "client" && !strings.Contains(r.stdout, "0 cloned, 2 skipped, 0 failed") {
+			t.Errorf("second clone:\n%s", r.stdout)
+		}
+		if read(t, localFile(home)) != before {
+			t.Fatal("group clone changed the personal file")
+		}
+	}
+}
+
+func TestCloneGroupDetectsProtocolAndKeepsChoice(t *testing.T) {
+	home := newHome(t)
+	gittest.Redirect(t, appSSH, filepath.Join(t.TempDir(), "no-ssh"))
+	gittest.Redirect(t, appHTTPS, gittest.BareRemote(t, "main"))
+	run(t, "-C", home, "repo", "add", appHTTPS, "--group", "a..b", "--branch", "main").expect(t, exitOK, "")
+	write(t, localFile(home), "schema_version = 3\nrepos = []\n")
+	r := run(t, "-C", home, "clone", "--group", "a..b")
+	r.expect(t, exitOK, "")
+	if !strings.Contains(r.stdout, "detected https") || origin(t, product(home, "a..b/app")) != appHTTPS {
+		t.Errorf("group clone:\n%s", r.stdout)
+	}
+	if got := read(t, localFile(home)); got != httpsPersonal+"repos = []\n" {
+		t.Errorf("personal file %q", got)
+	}
+}
+
+func TestCloneGroupsAndNamesFormUnionInFileOrder(t *testing.T) {
+	entries := simple(t, "app", "other", "api", "extra", "rest")
+	entries[0].path = "products/b/app"
+	entries[2].path = "products/a/sub/api"
+	entries[3].path = "products/a/extra"
+	home := homeWith(t, entries...)
+	r := run(t, "-C", home, "clone", "--group", "a", "other", "--group", "b", "api", "--group", "a/sub")
+	r.expect(t, exitOK, "")
+	want := "cloned app -> products/b/app (main)\n" +
+		"cloned other -> products/other (main)\n" +
+		"cloned api -> products/a/sub/api (main)\n" +
+		"cloned extra -> products/a/extra (main)\n"
+	if !strings.HasPrefix(r.stdout, want) || !strings.Contains(r.stdout, "4 cloned, 0 skipped, 0 failed") || exists(product(home, "rest")) {
+		t.Errorf("group union:\n%s", r.stdout)
+	}
+}
+
+func TestCloneRejectsUnknownOrInvalidGroupBeforeCloning(t *testing.T) {
+	entries := simple(t, "solo", "one", "two", "three")
+	entries[1].path = "products/Case/one"
+	entries[2].path = "products/case/two"
+	entries[3].path = "products/team/sub/three"
+	home := homeWith(t, entries...)
+	for _, group := range []string{"solo", "nope"} {
+		r := run(t, "-C", home, "clone", "one", "--group", "case", "--group", group)
+		r.expect(t, exitBad, `error [usage] no repos match --group "`+group+`"; available groups: Case, team/sub`)
+	}
+	for _, group := range []string{"", "/case", "case/", "team//sub", ".."} {
+		run(t, "-C", home, "clone", "solo", "--group", group).expect(t, exitBad, "error [usage] invalid --group")
+	}
+	run(t, "-C", home, "clone", "--group", "case", "unknown").expect(t, exitBad, "error [usage] unknown repo")
+	if exists(filepath.Join(home, "products")) {
+		t.Fatal("products/ created despite invalid selection")
+	}
+}
+
 func TestCloneUnknownNameIsUsageErrorWithoutCloning(t *testing.T) {
 	home := homeWith(t, simple(t, "a")...)
 	r := run(t, "-C", home, "clone", "a", "nope")

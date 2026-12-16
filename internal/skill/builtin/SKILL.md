@@ -22,7 +22,8 @@ This home repo is managed with the `hearth` CLI. Two files hold its settings:
 
 | Task | Command |
 | --- | --- |
-| Add a product repo | `hearth repo add <url> [--name <name>] [--path <path>] [--branch <branch>] [--description <text>]` |
+| Add a product repo | `hearth repo add <url> [--name <name>] [--group <group> \| --path <path>] [--branch <branch>] [--description <text>]`; `--group case` puts it at `products/case/<name>` |
+| Clone product repos | `hearth clone` (the chosen ones), `hearth clone <name>...`, or `hearth clone --group <group>` for every repo under `products/<group>/` |
 | Set or clear what a product repo is for | `hearth repo describe <name> <text>`; an empty `<text>` removes it |
 | Remove a product repo | `hearth repo remove <name>` |
 | Add an external skill, pinned | `hearth skill add <url> [--name <name>] [--commit <sha>] [--subdir <dir>]` |

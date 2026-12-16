@@ -3,6 +3,7 @@ import AddRepoDialog from "./AddRepoDialog";
 import Button from "./Button";
 import ChangeMark from "./ChangeMark";
 import DataTable from "./DataTable";
+import type { DataRow } from "./DataTable";
 import FieldDialog from "./FieldDialog";
 import Muted from "./Muted";
 import PendingChanges from "./PendingChanges";
@@ -15,6 +16,7 @@ import type { HomeSnapshot, TeamRepo } from "../lib/api";
 import { TEAM_FILE } from "../lib/brand";
 import { COMMAND_GROUPS, useCommands } from "../lib/command-context";
 import { useFolder } from "../lib/folder-context";
+import { groupRepos } from "../lib/repo-groups";
 import { changeKind } from "../lib/team-changes";
 
 // checkout.RemoteMismatch: origin points elsewhere; Fix remote repairs it.
@@ -55,41 +57,60 @@ export default function ReposTab({ home }: ReposTabProps) {
       <DataTable
         headers={["", "Name", "Branch", "Description", "Status", "Detail", ""]}
         empty="No repos in hearth.toml."
-        rows={repos.map((repo) => ({
-          key: repo.name,
-          cells: [
-            <ChangeMark kind={changeKind(changes, "repos", repo.name)} />,
-            <span className="font-medium">{repo.name}</span>,
-            <Muted mono>{repo.branch}</Muted>,
-            <span className="flex items-start gap-1">
-              {repo.description === "" ? <Muted>none</Muted> : <span className="break-words">{repo.description}</span>}
-              <Button small variant="quiet" write onClick={() => setDescribing(repo)} ariaLabel={`Edit description of ${repo.name}`}>
-                Edit
-              </Button>
-            </span>,
-            <StatusBadge status={repo.status} />,
-            <Muted>{repo.detail}</Muted>,
-            <span className="flex items-center gap-1">
-              {repo.status === STATUS_REMOTE_MISMATCH && (
-                <JobButton
-                  small
-                  variant="quiet"
-                  kind={JOB_FIX_REMOTE}
-                  path={folder.root}
-                  target={repo.name}
-                  start={() => startFixRemote(folder.root, repo.name)}
-                  runningLabel="Fixing…"
-                  ariaLabel={`Fix remote of ${repo.name}`}
-                >
-                  Fix remote
-                </JobButton>
-              )}
-              <RemoveButton name={repo.name} remove={() => removeRepo(folder.root, repo.name)} onRemoved={folder.apply}>
-                <RemoveText name={repo.name} kept={pathOf(repo.name)} />
-              </RemoveButton>
-            </span>,
-          ],
-        }))}
+        rows={groupRepos(repos).map((line): DataRow => {
+          // A group's title is only a title: it does not collapse and has no actions.
+          if (line.kind === "group") {
+            return {
+              key: `group:${line.group}`,
+              variant: "group",
+              cells: [
+                null,
+                <span className="font-medium">{line.group}</span>,
+                null,
+                <Muted>group of {line.members.length}</Muted>,
+                null,
+                null,
+                null,
+              ],
+            };
+          }
+          const repo = line.item;
+          return {
+            key: repo.name,
+            cells: [
+              <ChangeMark kind={changeKind(changes, "repos", repo.name)} />,
+              <span className={line.grouped ? "pl-4" : "font-medium"}>{repo.name}</span>,
+              <Muted mono>{repo.branch}</Muted>,
+              <span className="flex items-start gap-1">
+                {repo.description === "" ? <Muted>none</Muted> : <span className="break-words">{repo.description}</span>}
+                <Button small variant="quiet" write onClick={() => setDescribing(repo)} ariaLabel={`Edit description of ${repo.name}`}>
+                  Edit
+                </Button>
+              </span>,
+              <StatusBadge status={repo.status} />,
+              <Muted>{repo.detail}</Muted>,
+              <span className="flex items-center gap-1">
+                {repo.status === STATUS_REMOTE_MISMATCH && (
+                  <JobButton
+                    small
+                    variant="quiet"
+                    kind={JOB_FIX_REMOTE}
+                    path={folder.root}
+                    target={repo.name}
+                    start={() => startFixRemote(folder.root, repo.name)}
+                    runningLabel="Fixing…"
+                    ariaLabel={`Fix remote of ${repo.name}`}
+                  >
+                    Fix remote
+                  </JobButton>
+                )}
+                <RemoveButton name={repo.name} remove={() => removeRepo(folder.root, repo.name)} onRemoved={folder.apply}>
+                  <RemoveText name={repo.name} kept={pathOf(repo.name)} />
+                </RemoveButton>
+              </span>,
+            ],
+          };
+        })}
       />
       {adding && <AddRepoDialog onClose={() => setAdding(false)} />}
       {describing !== null && (

@@ -126,6 +126,36 @@ func TestRepoChoiceRefusesUnknownNames(t *testing.T) {
 	}
 }
 
+func TestRepoDisplayOrderKeepsFirstSpellingAndFileOrder(t *testing.T) {
+	s := newService(t)
+	branch := mainBranch
+	for _, path := range []string{"products/Case/a", "products/web-app", "products/a/b/c", "products/case/b", "products/root"} {
+		url := "https://git.example.invalid/acme/" + filepath.Base(path) + ".git"
+		_, err := s.AddRepo(t.Context(), core.AddRepoParams{URL: url, Path: &path, Branch: &branch})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	rows, err := s.ListRepos(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	labels := func(rows []core.RepoRow) []string {
+		var labels []string
+		for _, row := range rows {
+			labels = append(labels, row.Group+":"+row.Repo.Name)
+		}
+		return labels
+	}
+	ordered := core.RepoDisplayOrder(rows)
+	if got := labels(ordered); !slices.Equal(got, []string{"Case:a", "Case:b", ":web-app", "a/b:c", ":root"}) {
+		t.Errorf("display order %v", got)
+	}
+	if got := labels(rows); !slices.Equal(got, []string{"Case:a", ":web-app", "a/b:c", "Case:b", ":root"}) {
+		t.Errorf("file order %v", got)
+	}
+}
+
 func TestListReposMarksUnchosenMissingRepos(t *testing.T) {
 	s := threeRepos(t)
 	if _, err := s.DisableRepos([]string{"second"}); err != nil {

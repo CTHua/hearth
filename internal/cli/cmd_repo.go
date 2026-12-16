@@ -12,6 +12,7 @@ import (
 
 const (
 	flagName        = "name"
+	flagGroup       = "group"
 	flagPath        = "path"
 	flagBranch      = "branch"
 	flagDescription = "description"
@@ -38,6 +39,7 @@ func runRepo(ctx context.Context, s streams, g globals, args []string) error {
 func runRepoAdd(ctx context.Context, s streams, g globals, args []string) error {
 	fs := newFlagSet("repo add")
 	name := fs.String(flagName, "", "")
+	group := fs.String(flagGroup, "", "")
 	path := fs.String(flagPath, "", "")
 	branch := fs.String(flagBranch, "", "")
 	description := fs.String(flagDescription, "", "")
@@ -46,7 +48,8 @@ func runRepoAdd(ctx context.Context, s streams, g globals, args []string) error 
 		return err
 	}
 	if help {
-		fmt.Fprintf(s.out, "usage: %s repo add <url> [--name <name>] [--path <path>] [--branch <branch>] [--description <text>]\n", brand.Name)
+		fmt.Fprintf(s.out, "usage: %s repo add <url> [--name <name>] [--group <group> | --path <path>] [--branch <branch>] [--description <text>]\n", brand.Name)
+		fmt.Fprintln(s.out, "--group sets the path to products/<group>/<name>")
 		return nil
 	}
 	if len(positional) != 1 {
@@ -60,6 +63,7 @@ func runRepoAdd(ctx context.Context, s streams, g globals, args []string) error 
 	params := core.AddRepoParams{
 		URL:         positional[0],
 		Name:        givenValue(given, flagName, name),
+		Group:       givenValue(given, flagGroup, group),
 		Path:        givenValue(given, flagPath, path),
 		Branch:      givenValue(given, flagBranch, branch),
 		Description: givenValue(given, flagDescription, description),

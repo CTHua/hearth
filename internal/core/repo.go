@@ -24,12 +24,14 @@ const (
 )
 
 // AddRepoParams describes a new [[repos]] entry. A nil field was not given:
-// Name defaults to the URL's last segment, Path to products/<name>, and
+// Name defaults to the URL's last segment, Path to products/<name> or
+// products/<group>/<name>. Group and Path are mutually exclusive.
 // Branch is asked from the remote, which may first detect the protocol.
 // Description is trimmed; nil or blank leaves the entry without one.
 type AddRepoParams struct {
 	URL         string
 	Name        *string
+	Group       *string
 	Path        *string
 	Branch      *string
 	Description *string
@@ -80,6 +82,9 @@ func (s *Service) addRepo(ctx context.Context, p AddRepoParams) (AddRepoResult, 
 
 // newRepo fills the defaults: name from the URL, path from the name.
 func newRepo(p AddRepoParams) (config.Repo, error) {
+	if p.Group != nil && p.Path != nil {
+		return config.Repo{}, apperr.New(apperr.Usage, "--group and --path cannot be used together")
+	}
 	u, err := giturl.Parse(p.URL)
 	if err != nil {
 		return config.Repo{}, apperr.New(apperr.Usage, "url %q: %v", p.URL, err)
@@ -89,6 +94,12 @@ func newRepo(p AddRepoParams) (config.Repo, error) {
 		name = *p.Name
 	}
 	path := config.ProductsDir + pathSep + name
+	if p.Group != nil {
+		if err := checkRepoGroup(*p.Group); err != nil {
+			return config.Repo{}, err
+		}
+		path = config.ProductsDir + pathSep + *p.Group + pathSep + name
+	}
 	if p.Path != nil {
 		path = *p.Path
 	}
@@ -101,6 +112,13 @@ func newRepo(p AddRepoParams) (config.Repo, error) {
 		description = strings.TrimSpace(*p.Description)
 	}
 	return config.Repo{Name: name, URL: p.URL, Path: path, Branch: branch, Description: description}, nil
+}
+
+func checkRepoGroup(group string) error {
+	if problem := config.RepoGroupProblem(group); problem != "" {
+		return apperr.New(apperr.Usage, "invalid --group %q: %s", group, problem)
+	}
+	return nil
 }
 
 // repoFlags are the repo add flags that set a field of the same name.
@@ -280,9 +298,10 @@ func unknownNames(names []string, team config.Team) error {
 const NotSelectedLabel = "not-selected"
 
 // RepoRow is one repo, the state of its checkout, and whether the personal
-// file chooses it.
+// file chooses it. Group uses the first member's spelling in the team file.
 type RepoRow struct {
 	Repo   config.Repo
+	Group  string
 	Status checkout.Status
 	Chosen bool
 }
@@ -315,7 +334,8 @@ func (s *Service) ListRepos(ctx context.Context) ([]RepoRow, error) {
 		return nil, err
 	}
 	rows := make([]RepoRow, 0, len(s.home.Team.Repos))
-	for _, repo := range s.home.Team.Repos {
+	groups := s.home.Team.RepoGroups()
+	for i, repo := range s.home.Team.Repos {
 		expected, err := giturl.Expected(repo.URL, s.home.Personal.Protocol)
 		if err != nil {
 			return nil, apperr.ForRepo(apperr.Config, repo.Name, "%v", err)
@@ -324,9 +344,32 @@ func (s *Service) ListRepos(ctx context.Context) ([]RepoRow, error) {
 		if err != nil {
 			return nil, err
 		}
-		rows = append(rows, RepoRow{Repo: repo, Status: status, Chosen: s.home.Personal.RepoChosen(repo.Name)})
+		rows = append(rows, RepoRow{
+			Repo: repo, Group: groups[i], Status: status, Chosen: s.home.Personal.RepoChosen(repo.Name),
+		})
 	}
 	return rows, nil
+}
+
+// RepoDisplayOrder returns a copy of ListRepos rows with each group's
+// members together at its first occurrence, still in team-file order.
+func RepoDisplayOrder(rows []RepoRow) []RepoRow {
+	members := make(map[string][]RepoRow)
+	for _, row := range rows {
+		if row.Group != "" {
+			members[row.Group] = append(members[row.Group], row)
+		}
+	}
+	ordered := make([]RepoRow, 0, len(rows))
+	for _, row := range rows {
+		if row.Group == "" {
+			ordered = append(ordered, row)
+			continue
+		}
+		ordered = append(ordered, members[row.Group]...)
+		delete(members, row.Group)
+	}
+	return ordered
 }
 
 // Clone clones the named repos, or every chosen repo when names is empty,
@@ -334,21 +377,27 @@ func (s *Service) ListRepos(ctx context.Context) ([]RepoRow, error) {
 // not, and the choice is left as it is. One repo failing does not stop the
 // others.
 func (s *Service) Clone(ctx context.Context, names []string, out Output) (BatchResult, error) {
+	return s.CloneWithGroups(ctx, names, nil, out)
+}
+
+// CloneWithGroups adds every repo under the given groups to the named
+// repos. Only when both lists are empty does the personal choice apply.
+func (s *Service) CloneWithGroups(ctx context.Context, names, groups []string, out Output) (BatchResult, error) {
 	return writeHome(s, func() (BatchResult, error) {
-		return s.clone(ctx, names, out)
+		return s.clone(ctx, names, groups, out)
 	})
 }
 
-func (s *Service) clone(ctx context.Context, names []string, out Output) (BatchResult, error) {
+func (s *Service) clone(ctx context.Context, names, groups []string, out Output) (BatchResult, error) {
 	result := newBatch(string(clone.Cloned), string(clone.Skipped))
-	selected, err := selectRepos(s.home.Team, names)
+	selected, err := selectRepos(s.home.Team, names, groups)
 	if err != nil {
 		return result, err
 	}
 	if len(selected) == 0 {
 		return noRepos(out, result)
 	}
-	if len(names) == 0 {
+	if len(names) == 0 && len(groups) == 0 {
 		selected = s.chosenRepos()
 	}
 	if len(selected) == 0 {
@@ -528,29 +577,60 @@ func (s *Service) namedRepos(names []string) ([]config.Repo, error) {
 	return repos, nil
 }
 
-// selectRepos returns every repo when names is empty, otherwise the named
-// ones in team-file order, each once. Unknown names are a usage error.
-func selectRepos(team config.Team, names []string) ([]config.Repo, error) {
-	if len(names) == 0 {
+// selectRepos returns the union in team-file order, each repo once, or
+// every repo with no arguments. All selectors must match before cloning.
+func selectRepos(team config.Team, names, groups []string) ([]config.Repo, error) {
+	if len(names) == 0 && len(groups) == 0 {
 		return team.Repos, nil
 	}
+	wanted := make(map[string]bool)
 	var unknown []string
 	for _, name := range names {
 		_, found := team.Find(name)
 		if !found && !slices.Contains(unknown, name) {
 			unknown = append(unknown, name)
 		}
+		wanted[name] = true
 	}
 	if len(unknown) > 0 {
 		return nil, unknownNames(unknown, team)
 	}
+	// One scan per flag suits small team files. Index prefixes if both
+	// the group arguments and the repo list grow to thousands.
+	for _, group := range groups {
+		if err := checkRepoGroup(group); err != nil {
+			return nil, err
+		}
+		matched := false
+		for _, repo := range team.Repos {
+			if repo.InGroup(group) {
+				wanted[repo.Name] = true
+				matched = true
+			}
+		}
+		if !matched {
+			return nil, unknownRepoGroup(group, team)
+		}
+	}
 	var selected []config.Repo
 	for _, repo := range team.Repos {
-		if slices.Contains(names, repo.Name) {
+		if wanted[repo.Name] {
 			selected = append(selected, repo)
 		}
 	}
 	return selected, nil
+}
+
+func unknownRepoGroup(group string, team config.Team) error {
+	var available []string
+	seen := make(map[string]bool)
+	for _, name := range team.RepoGroups() {
+		if name != "" && !seen[name] {
+			seen[name] = true
+			available = append(available, name)
+		}
+	}
+	return apperr.New(apperr.Usage, "no repos match --group %q; available groups: %s", group, LabelList(available))
 }
 
 func repoURLs(repos []config.Repo) []string {
@@ -575,7 +655,7 @@ func (s *Service) fixRemote(ctx context.Context, names []string, out Output) (Ba
 	if err != nil {
 		return result, err
 	}
-	selected, err := selectRepos(s.home.Team, names)
+	selected, err := selectRepos(s.home.Team, names, nil)
 	if err != nil {
 		return result, err
 	}

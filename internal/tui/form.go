@@ -28,6 +28,7 @@ const (
 	hintMCPURL      = "or an http server"
 	hintEnv         = "VAR, VAR (names only; stdio only)"
 	hintOptional    = "optional"
+	hintGroup       = "optional folder under " + config.ProductsDir + "; not with Path"
 	pathSep         = "/"
 	noteRepo        = "c clones it later."
 	noteSkill       = "A blank subdir lists the repo's skills: one is added alone, several as a group. A blank commit pins the remote's HEAD."
@@ -42,6 +43,7 @@ const (
 	labelPath       = "Path"
 	labelBranch     = "Branch"
 	labelDesc       = "Description"
+	labelGroup      = "Group"
 	labelSubdir     = "Subdir"
 	labelCommit     = "Commit"
 	labelCommand    = "Command"
@@ -69,8 +71,9 @@ func newForm(title string, note string, labels []string, hints func([]string) []
 }
 
 // repoForm asks for a new repo; blank optional fields get core's defaults.
+// Group is last so the fields before it keep their places.
 func repoForm() *form {
-	return newForm(formTitleRepo, noteRepo, []string{labelURL, labelName, labelPath, labelBranch, labelDesc}, func(values []string) []string {
+	return newForm(formTitleRepo, noteRepo, []string{labelURL, labelName, labelPath, labelBranch, labelDesc, labelGroup}, func(values []string) []string {
 		name := urlName(values[0])
 		path := hintFromURL
 		if typed := strings.TrimSpace(values[1]); typed != "" {
@@ -78,8 +81,11 @@ func repoForm() *form {
 		}
 		if name != hintFromURL {
 			path = config.ProductsDir + pathSep + name
+			if group := strings.TrimSpace(values[5]); group != "" {
+				path = config.ProductsDir + pathSep + group + pathSep + name
+			}
 		}
-		return []string{hintURL, name, path, hintAskRemote, hintOptional}
+		return []string{hintURL, name, path, hintAskRemote, hintOptional, hintGroup}
 	})
 }
 

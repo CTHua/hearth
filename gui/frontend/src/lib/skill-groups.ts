@@ -18,6 +18,11 @@ export type SkillLine<T> =
   | { kind: "group"; group: string; members: T[] }
   | { kind: "skill"; skill: T; grouped: boolean };
 
+/** A line of any grouped list: lib/repo-groups.ts cuts repos with it too. */
+export type ItemLine<T> =
+  | { kind: "group"; group: string; members: T[] }
+  | { kind: "item"; item: T; grouped: boolean };
+
 /** What a group's header reads and its switch does. */
 export type GroupState = "on" | "off" | "mixed";
 
@@ -29,12 +34,12 @@ export interface GroupWrite {
 
 interface Member {
   name: string;
-  /** Why it cannot be turned on; empty when it can. */
-  invalid: string;
+  /** Why it cannot be turned on; empty when it can. Repos have none. */
+  invalid?: string;
 }
 
 function canTurnOn<T extends Member>(member: T, isOn: (member: T) => boolean): boolean {
-  return !isOn(member) && member.invalid === "";
+  return !isOn(member) && (member.invalid ?? "") === "";
 }
 
 /**
@@ -99,18 +104,25 @@ export function groupInvalidMessage(group: string): string {
   return `no skill of group ${group} can be turned on; see each one's detail`;
 }
 
-export function groupSkills<T extends { group: string }>(skills: readonly T[]): SkillLine<T>[] {
-  const lines: SkillLine<T>[] = [];
+/** A title line before each run of items that share a non-empty group; the list's order is kept. */
+export function groupItems<T extends { group: string }>(items: readonly T[]): ItemLine<T>[] {
+  const lines: ItemLine<T>[] = [];
   let title: { kind: "group"; group: string; members: T[] } | null = null;
-  for (const skill of skills) {
-    if (skill.group === "") {
+  for (const item of items) {
+    if (item.group === "") {
       title = null;
-    } else if (title === null || title.group !== skill.group) {
-      title = { kind: "group", group: skill.group, members: [] };
+    } else if (title === null || title.group !== item.group) {
+      title = { kind: "group", group: item.group, members: [] };
       lines.push(title);
     }
-    title?.members.push(skill);
-    lines.push({ kind: "skill", skill, grouped: title !== null });
+    title?.members.push(item);
+    lines.push({ kind: "item", item, grouped: title !== null });
   }
   return lines;
+}
+
+export function groupSkills<T extends { group: string }>(skills: readonly T[]): SkillLine<T>[] {
+  return groupItems(skills).map((line) =>
+    line.kind === "group" ? line : { kind: "skill", skill: line.item, grouped: line.grouped },
+  );
 }

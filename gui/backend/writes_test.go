@@ -61,6 +61,105 @@ func TestMineWrites(t *testing.T) {
 	}
 }
 
+func TestRepoGroupFormAndDisplayOrder(t *testing.T) {
+	b := setup(t).backend
+	ctx := t.Context()
+	root := homeRepo(t)
+	home, err := config.Load(root, version.Current())
+	check(t, err)
+	home.Team.Repos[0].Path = "products/Case/tools"
+	check(t, config.WriteTeam(root, home.Team))
+	form := backend.RepoForm{URL: "https://git.example.invalid/acme/extra.git", Group: "case", Branch: branch}
+	snap := data(t, b.AddRepo(ctx, root, form)).Home
+	mine := snap.Mine.Repos
+	team := snap.Team.Repos
+	want := []string{"tools", "extra", "other"}
+	if len(mine) != len(want) || len(team) != len(want) {
+		t.Fatal(mine, team)
+	}
+	for i, name := range want {
+		group := "Case"
+		if name == "other" {
+			group = ""
+		}
+		if mine[i].Name != name || team[i].Name != name || mine[i].Group != group || team[i].Group != group {
+			t.Fatal(mine[i], team[i])
+		}
+	}
+	if mine[1].Path != "products/case/extra" {
+		t.Fatal(mine[1])
+	}
+	file := filepath.Join(root, brand.TeamFile)
+	before := files(t, file)
+	form.Path = "products/custom"
+	for _, value := range []string{branch, ""} {
+		form.Branch = value
+		r := b.AddRepo(ctx, root, form)
+		if r.Saved || r.Error == nil || r.Error.Category != "usage" || !strings.Contains(r.Error.Message, "--group and --path") {
+			t.Fatal(r.Error)
+		}
+		if !maps.Equal(before, files(t, file)) {
+			t.Fatal("conflicting fields changed the team file")
+		}
+	}
+}
+
+func TestSetRepoChoicesFromImplicitAll(t *testing.T) {
+	b := setup(t).backend
+	ctx := t.Context()
+	root := homeRepo(t)
+	home, err := config.Load(root, version.Current())
+	check(t, err)
+	home.Personal.Repos = nil
+	check(t, config.WritePersonal(root, home.Personal))
+	data(t, b.AddRepo(ctx, root, backend.RepoForm{URL: "https://git.example.invalid/acme/extra.git", Branch: branch}))
+	actions := core.New(home)
+	file := filepath.Join(root, brand.LocalFile)
+	for _, on := range []bool{false, true} {
+		before := files(t, file)
+		r := b.SetRepoChoices(ctx, root, []string{"tools", "unknown"}, on)
+		if r.Saved || r.Error == nil || r.Error.Category != "usage" || !maps.Equal(before, files(t, file)) {
+			t.Fatalf("invalid batch: %+v", r)
+		}
+		rows := data(t, b.SetRepoChoices(ctx, root, []string{"tools", "other"}, on)).Home.Mine.Repos
+		if rows[0].Selected != on || rows[1].Selected != on || !rows[2].Selected {
+			t.Fatal(rows)
+		}
+		want := []string{"extra"}
+		if on {
+			want = append(want, "tools", "other")
+		}
+		if got := actions.Home().Personal.Repos; !slices.Equal(got, want) {
+			t.Fatalf("saved choices %v, want %v", got, want)
+		}
+	}
+}
+
+// Without a repos key every repo is chosen, including ones added later. An
+// empty batch must not turn that into a list of today's names.
+func TestSetRepoChoicesRefusesEmptyBatch(t *testing.T) {
+	b := setup(t).backend
+	ctx := t.Context()
+	root := homeRepo(t)
+	home, err := config.Load(root, version.Current())
+	check(t, err)
+	home.Personal.Repos = nil
+	check(t, config.WritePersonal(root, home.Personal))
+	file := filepath.Join(root, brand.LocalFile)
+	before := files(t, file)
+	for _, on := range []bool{false, true} {
+		for _, names := range [][]string{nil, {}} {
+			r := b.SetRepoChoices(ctx, root, names, on)
+			if r.Saved || r.Error == nil || r.Error.Category != "usage" || r.Error.Message != "no repo names given" {
+				t.Fatalf("empty batch (on=%v): %+v", on, r)
+			}
+			if !maps.Equal(before, files(t, file)) {
+				t.Fatalf("empty batch (on=%v) changed the personal file", on)
+			}
+		}
+	}
+}
+
 func TestFormErrors(t *testing.T) {
 	b := setup(t).backend
 	ctx := t.Context()
