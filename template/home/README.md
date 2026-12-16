@@ -320,7 +320,8 @@ Error messages have the format `error [<category>] <message>`, and those about a
 - When the process is terminated by `kill` (Ctrl-C does not count), temporary directories starting with `.hearth-` may be left under `products/`. They are not treated as checkouts and are not deleted automatically; delete them by hand.
 - Claude Code started from `products/<name>/` cannot read `.claude/skills/` at the Home Repo root; to use skills, start it from the root.
 - Under Codex's workspace-write sandbox, `.agents/` is read-only, so `hearth skill sync` run by the agent itself fails; ask the user to run it.
-- `products/` is ignored by `.gitignore`, so worktrees that Claude Code creates do not include `products/`, and the `@` menu does not list the files inside it.
+- `products/` is ignored by `.gitignore`, so worktrees that Claude Code creates do not include `products/`.
+- Claude Code's `@` menu does not find files inside `products/` by fuzzy search: it lists files with `git ls-files`, which does not look inside product checkouts because each is its own Git repo. Removing `/products/` from `.gitignore` or setting `respectGitignore` to `false` does not change this. Type `@./products/<name>/` instead; the menu then browses that folder one level at a time.
 
 ## Directories
 
