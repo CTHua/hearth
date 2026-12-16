@@ -370,12 +370,7 @@ func (s *Service) clone(ctx context.Context, names []string, out Output) (BatchR
 // contacts no remote, and the result is Empty.
 func (s *Service) cloneMissing(ctx context.Context, out Output) (BatchResult, error) {
 	result := newBatch(string(clone.Cloned), string(clone.Skipped))
-	var missing []config.Repo
-	for _, repo := range s.chosenRepos() {
-		if !exists(filepath.Join(s.home.Root, filepath.FromSlash(repo.Path))) {
-			missing = append(missing, repo)
-		}
-	}
+	missing := s.missingRepos()
 	if len(missing) == 0 {
 		result.Empty = true
 		return result, nil
@@ -385,6 +380,17 @@ func (s *Service) cloneMissing(ctx context.Context, out Output) (BatchResult, er
 		return result, err
 	}
 	return s.cloneRepos(ctx, git, missing, out, result)
+}
+
+// missingRepos is the exact set Sync sends to the clone step.
+func (s *Service) missingRepos() []config.Repo {
+	var missing []config.Repo
+	for _, repo := range s.chosenRepos() {
+		if !exists(filepath.Join(s.home.Root, filepath.FromSlash(repo.Path))) {
+			missing = append(missing, repo)
+		}
+	}
+	return missing
 }
 
 // chosenRepos returns the repos the personal file chooses, in team-file order.

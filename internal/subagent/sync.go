@@ -1,9 +1,9 @@
 package subagent
 
 import (
+	"errors"
 	"fmt"
 	"io"
-	"os"
 	"path"
 	"path/filepath"
 	"slices"
@@ -12,6 +12,7 @@ import (
 
 	"github.com/CTHua/hearth/internal/apperr"
 	"github.com/CTHua/hearth/internal/brand"
+	"github.com/CTHua/hearth/internal/checkout"
 	"github.com/CTHua/hearth/internal/config"
 	"github.com/CTHua/hearth/internal/genfile"
 )
@@ -78,7 +79,7 @@ func (t *tally) warn(e *apperr.Error) {
 // chosen names whose file is invalid, and chosen names no file has.
 type selection struct {
 	items   []Item
-	invalid []string
+	invalid []Item
 	stale   []string
 }
 
@@ -90,12 +91,52 @@ func choose(home *config.Home, cat Catalog) selection {
 		case !found:
 			sel.stale = append(sel.stale, name)
 		case item.Invalid != "":
-			sel.invalid = append(sel.invalid, item.Name)
+			sel.invalid = append(sel.invalid, item)
 		default:
 			sel.items = append(sel.items, item)
 		}
 	}
 	return sel
+}
+
+// Plan lists invalid chosen sources and the file decisions Sync would make.
+// Generated files of an invalid source are kept out of the plan.
+// When SourceDir itself is in the way, Sync fails this part before it
+// plans any file while the other parts still run, so the plan holds only
+// SourceDir.
+func Plan(home *config.Home, force bool) (genfile.Plan, error) {
+	cat, err := Discover(home.Root)
+	var e *apperr.Error
+	if errors.As(err, &e) && e.Category == apperr.PathConflict {
+		status := genfile.Conflict
+		if _, symlink := checkout.CheckPath(home.Root, SourceDir); symlink {
+			status = genfile.SymlinkBlocked
+		}
+		return genfile.Plan{Files: []genfile.File{{Path: SourceDir, Status: status, Problem: e}}}, nil
+	}
+	if err != nil {
+		return genfile.Plan{}, err
+	}
+	sel := choose(home, cat)
+	plan, err := planFiles(home, sel, force)
+	for _, item := range sel.invalid {
+		plan.Files = append(plan.Files, genfile.File{Path: item.File, Status: genfile.Invalid})
+	}
+	return plan, err
+}
+
+func planFiles(home *config.Home, sel selection, force bool) (genfile.Plan, error) {
+	plan, err := genfile.Begin(home.Root, "subagent")
+	if err != nil || plan.Blocked() {
+		return plan, err
+	}
+	wanted := wantedFiles(home, sel)
+	for _, rel := range paths(wanted, plan.State, keptFiles(sel)) {
+		content, want := wanted[rel]
+		f := genfile.Decide(home.Root, rel, want, content, plan.State, force)
+		plan.Files = append(plan.Files, f)
+	}
+	return plan, nil
 }
 
 // Sync writes the file of each chosen subagent for each chosen agent, and
@@ -120,38 +161,36 @@ func Sync(home *config.Home, force bool, out io.Writer, errw io.Writer) (Result,
 	for _, name := range sel.stale {
 		t.warn(apperr.ForRepo(apperr.Unknown, name, "%s", StaleDetail(name)))
 	}
-	for _, name := range sel.invalid {
-		item, _ := cat.Find(name)
-		t.fail(apperr.ForRepo(InvalidCategory, name, "%s; its generated files are left unchanged", item.Invalid))
+	for _, item := range sel.invalid {
+		t.fail(apperr.ForRepo(InvalidCategory, item.Name, "%s; its generated files are left unchanged", item.Invalid))
 	}
 	if len(sel.items) > 0 && len(home.Personal.Agents) == 0 {
 		fmt.Fprintf(out, "subagent: subagents are enabled but no agent is chosen; choose one with `%s config agents`\n", brand.Name)
 	}
-	if problem := genfile.FileProblem(home.Root, brand.StateFile); problem != "" {
-		t.fail(apperr.ForRepo(apperr.PathConflict, brand.StateFile, "%s; no subagent file was written", problem))
-		return t.result, nil
-	}
-	st, err := genfile.Load(home.Root)
+	plan, err := planFiles(home, sel, force)
 	if err != nil {
 		return Result{}, err
 	}
-	wanted := wantedFiles(home, sel)
-	kept := keptFiles(sel)
 	changed := false
 	emptied := map[string]bool{}
-	for _, rel := range paths(wanted, st, kept) {
-		content, want := wanted[rel]
-		line, fileChanged, removed, e := syncFile(home.Root, rel, content, want, st, force)
+	for _, planned := range plan.Files {
+		source := SourceDir + pathSeparator + nameOf(planned.Path) + sourceExt
+		f, fileChanged, e := planned.Apply(home.Root, plan.State, force, source)
 		changed = changed || fileChanged
-		if removed {
-			emptied[ownerOf(rel).dir] = true
-		}
 		if e != nil {
 			t.fail(e)
 			continue
 		}
-		if line != "" {
-			fmt.Fprintln(out, line)
+		switch f.Status {
+		case genfile.DropRecord:
+			continue
+		case genfile.Delete:
+			emptied[ownerOf(f.Path).dir] = true
+			fmt.Fprintf(out, "subagent %s: removed\n", f.Path)
+		case genfile.Unchanged:
+			fmt.Fprintf(out, "subagent %s: up to date\n", f.Path)
+		default:
+			fmt.Fprintf(out, "subagent %s: wrote\n", f.Path)
 		}
 	}
 	for _, tg := range targets {
@@ -163,7 +202,7 @@ func Sync(home *config.Home, force bool, out io.Writer, errw io.Writer) (Result,
 		}
 	}
 	if changed {
-		if err := genfile.Save(home.Root, st); err != nil {
+		if err := genfile.Save(home.Root, plan.State); err != nil {
 			t.fail(apperr.ForRepo(apperr.PathConflict, brand.StateFile, "cannot write: %v; the next sync reports the files it wrote as generated-modified", err))
 		}
 	}
@@ -188,9 +227,9 @@ func wantedFiles(home *config.Home, sel selection) map[string][]byte {
 // sync leaves them as they are.
 func keptFiles(sel selection) map[string]bool {
 	kept := map[string]bool{}
-	for _, name := range sel.invalid {
+	for _, item := range sel.invalid {
 		for _, tg := range targets {
-			kept[tg.rel(name)] = true
+			kept[tg.rel(item.Name)] = true
 		}
 	}
 	return kept
@@ -221,47 +260,6 @@ func paths(wanted map[string][]byte, st genfile.State, kept map[string]bool) []s
 	return list
 }
 
-// syncFile brings one generated file in line and updates st. changed
-// reports whether st was changed, removed whether the file was removed.
-func syncFile(root string, rel string, content []byte, wanted bool, st genfile.State, force bool) (string, bool, bool, *apperr.Error) {
-	recorded, managed := st.Files[rel]
-	if problem := genfile.FileProblem(root, rel); problem != "" {
-		return "", false, false, apperr.ForRepo(apperr.PathConflict, rel, "%s; left unchanged, even with --force", problem)
-	}
-	current, exists, err := genfile.ReadHash(root, rel)
-	if err != nil {
-		return "", false, false, apperr.ForRepo(apperr.PathConflict, rel, "cannot read: %v", err)
-	}
-	untouched := exists && managed && current == recorded
-	file := filepath.Join(root, filepath.FromSlash(rel))
-	if !wanted {
-		if !exists {
-			delete(st.Files, rel)
-			return "", true, false, nil
-		}
-		if !untouched && !force {
-			return "", false, false, modified(rel, "not removed")
-		}
-		if err := os.Remove(file); err != nil {
-			return "", false, false, apperr.ForRepo(apperr.PathConflict, rel, "cannot remove: %v", err)
-		}
-		delete(st.Files, rel)
-		return fmt.Sprintf("subagent %s: removed", rel), true, true, nil
-	}
-	if exists && !untouched && !force {
-		return "", false, false, modified(rel, "not overwritten")
-	}
-	sum := genfile.Digest(content)
-	if untouched && current == sum {
-		return fmt.Sprintf("subagent %s: up to date", rel), false, false, nil
-	}
-	if err := genfile.WriteFile(file, content); err != nil {
-		return "", false, false, apperr.ForRepo(apperr.PathConflict, rel, "cannot write: %v", err)
-	}
-	st.Files[rel] = sum
-	return fmt.Sprintf("subagent %s: wrote", rel), true, false, nil
-}
-
 // removeEmptyDirs removes the target's directory once it is empty, and the
 // one above it when the target allows.
 func removeEmptyDirs(root string, tg target) error {
@@ -273,10 +271,4 @@ func removeEmptyDirs(root string, tg target) error {
 		return nil
 	}
 	return genfile.RemoveIfEmpty(filepath.Dir(dir))
-}
-
-func modified(rel string, action string) *apperr.Error {
-	return apperr.ForRepo(apperr.GeneratedModified, rel,
-		"changed since `%s sync` last wrote it, or not written by it; %s. Move your changes into %s/%s%s, then run `%s sync --force`",
-		brand.Name, action, SourceDir, nameOf(rel), sourceExt, brand.Name)
 }

@@ -83,9 +83,13 @@ commands:
                              chosen agents; --force overwrites files
                              edited by hand
   subagent list              show every subagent and its state
-  sync [--force]             clone the chosen repos that are not cloned
+  sync [--force] [--check [--verbose]]
+                             clone the chosen repos that are not cloned
                              yet, then skill sync, mcp sync and subagent
-                             sync; --force is for MCP and subagents
+                             sync; --force is for MCP and subagents;
+                             --check lists what sync would change in a home
+                             repo, offline and without writing, and
+                             --verbose adds unchanged paths
   config protocol [ssh|https]
                              show or set your protocol in %[3]s
   config agents [claude,codex|none]
@@ -103,8 +107,11 @@ options:
   -C <dir>  run as if started in <dir>; the home repo is the first directory
             at or above it that holds %[2]s
 
-exit codes: 0 ok, 1 some repo, skill or generated file failed, or upgrade
---check found changes, 2 config/usage/env/version error, 130 interrupted
+exit codes: 0 ok
+            1 a repo, skill or generated file failed, upgrade --check found
+              changes, or sync --check found changes or problems
+            2 config/usage/env/version error
+          130 interrupted
 `
 
 // streams bundles what a command writes to.
@@ -184,7 +191,7 @@ func runCommand(ctx context.Context, s streams, g globals, rest []string) error 
 		_, err := findRoot(g)
 		var missing *config.NoRootError
 		if errors.As(err, &missing) {
-			return runMachine(ctx, s, g, op, args)
+			return runMachine(ctx, s, g, op, args, rest[0] == "sync")
 		}
 	}
 	return run(ctx, s, g, rest[1:])

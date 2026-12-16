@@ -1,0 +1,12 @@
+create           .agents/skills/demo
+create           .agents/skills/hearth
+create           .claude/agents/reviewer.md
+create           .claude/skills/demo
+create           .claude/skills/hearth
+create           .codex/agents/reviewer.toml
+create           .codex/config.toml
+create           .hearth/skills/hearth/SKILL.md
+create           .mcp.json
+update           hearth.local.toml  protocol detection
+clone            products/app
+clone            vendor/skills/demo

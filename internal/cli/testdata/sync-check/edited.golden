@@ -1,0 +1,3 @@
+delete           .agents/skills/hearth
+hand-edited      .codex/config.toml
+hand-edited      .mcp.json

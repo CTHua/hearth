@@ -246,6 +246,31 @@ Exit codes: `0` success, `1` a repo, skill, or generated file failed, `2` config
 
 The Home Repo that `hearth init` writes has its own README with every file format, rule, and error category. Its source is [`template/home/README.md`](template/home/README.md).
 
+### Preview a Home Repo sync
+
+Run `hearth sync --check` in a Home Repo to preview changes without writing files, taking the directory lock or contacting a remote. For example, if you edited Claude’s MCP file and then disabled a server, sync can still update Codex’s file.
+
+```text
+$ hearth sync --check
+update           .codex/config.toml
+hand-edited      .mcp.json
+```
+
+| Status | What sync would do |
+| --- | --- |
+| `clone` | Try to clone a selected repo or external skill. |
+| `create`, `update`, `delete` | Create, change or remove a file or link. An external skill `update` tries to move its checkout to the new pin. |
+| `hand-edited` | Skip a modified file or a file sync did not write, and report an error. |
+| `overwrite` | With `--check --force`, replace a hand edit. A forced removal appears as `delete` with the note `hand-edited`. |
+| `symlink-blocked` | Refuse to write through a symlink, even with `--force`. |
+| `conflict` | Leave an incompatible path, unmanaged link or unsafe checkout in place. |
+| `invalid` | Report a broken skill or subagent source. |
+| `unchanged` | Leave the path as it is. Only shown with `--check --verbose`. |
+
+The check exits `0` when everything is up to date, `1` for any change or problem listed above, and `2` for a configuration, usage or environment error. With no rows to show, it prints `already up to date`. Only Home Repos support this preview.
+
+The offline check cannot guarantee a clone or pin update will succeed. Access may fail or the remote may lack the current commit. It assumes a new pin contains each selected `SKILL.md`. If one is missing, sync reports the invalid skill and skips its planned link.
+
 ## Upgrading
 
 After you install a newer hearth, run this in each Home Repo:

@@ -27,11 +27,11 @@ func machineCommand(rest []string) (string, []string, bool) {
 	return "", nil, false
 }
 
-func runMachine(ctx context.Context, s streams, g globals, op string, args []string) error {
+func runMachine(ctx context.Context, s streams, g globals, op string, args []string, topSync bool) error {
 	fs := newFlagSet(op)
 	var name, commit string
 	var subdirs listFlag
-	var force, all bool
+	var force, all, check, verbose bool
 	if op == "add" {
 		fs.StringVar(&name, flagName, "", "")
 		fs.Var(&subdirs, flagSubdir, "")
@@ -42,6 +42,10 @@ func runMachine(ctx context.Context, s streams, g globals, op string, args []str
 	if op == "sync" {
 		fs.BoolVar(&force, "force", false, "")
 		fs.BoolVar(&all, "all", false, "sync every registered worktree")
+	}
+	if topSync {
+		fs.BoolVar(&check, flagCheck, false, "preview changes (Home Repo only)")
+		fs.BoolVar(&verbose, flagVerbose, false, "include unchanged paths with --check (Home Repo only)")
 	}
 	pos, help, err := parseArgs(fs, args)
 	if err != nil {
@@ -59,7 +63,16 @@ func runMachine(ctx context.Context, s streams, g globals, op string, args []str
 		fmt.Fprintf(s.out, "%s %s options:\n", brand.Name, op)
 		fs.SetOutput(s.out)
 		fs.PrintDefaults()
+		if topSync {
+			fmt.Fprint(s.out, syncCheckHelp)
+		}
 		return nil
+	}
+	if check {
+		return apperr.New(apperr.Usage, "sync --check is currently supported only in a Home Repo")
+	}
+	if verbose {
+		return apperr.New(apperr.Usage, "sync --verbose requires --check")
 	}
 	switch op {
 	case "sync", "list":

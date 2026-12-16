@@ -3,13 +3,16 @@ package cli
 import (
 	"context"
 	"fmt"
+	"strconv"
 	"strings"
 	"text/tabwriter"
+	"unicode"
 
 	"github.com/CTHua/hearth/internal/apperr"
 	"github.com/CTHua/hearth/internal/brand"
 	"github.com/CTHua/hearth/internal/config"
 	"github.com/CTHua/hearth/internal/core"
+	"github.com/CTHua/hearth/internal/genfile"
 	"github.com/CTHua/hearth/internal/mcp"
 )
 
@@ -19,6 +22,7 @@ const (
 	flagBearerTokenEnv = "bearer-token-env"
 	flagHeaderEnv      = "header-env"
 	flagForce          = "force"
+	flagVerbose        = "verbose"
 	headerEnvSep       = "="
 	mcpGroup           = "mcp"
 	noValue            = "-"
@@ -274,17 +278,87 @@ func syncArgs(s streams, args []string, name string) (bool, bool, error) {
 	return *force, false, nil
 }
 
-// runSync loads the home repo once, so a config that does not load stops
-// both parts and its errors print once.
+const syncCheckHelp = "--check works only in a Home Repo. It previews sync offline without writing or locking.\n" +
+	"Add --verbose to include unchanged paths, or --force to preview forced changes.\n" +
+	"Clones and pin updates may fail. If a new pin lacks SKILL.md, sync skips its planned link.\n" +
+	"Exit 0 if up to date, 1 for changes or problems, 2 for config, usage or environment errors.\n"
+
 func runSync(ctx context.Context, s streams, g globals, args []string) error {
-	force, help, err := syncArgs(s, args, "sync")
-	if err != nil || help {
+	fs := newFlagSet("sync")
+	force := fs.Bool(flagForce, false, "")
+	check := fs.Bool(flagCheck, false, "")
+	verbose := fs.Bool(flagVerbose, false, "")
+	positional, help, err := parseArgs(fs, args)
+	if err != nil {
 		return err
+	}
+	if help {
+		fmt.Fprintf(s.out, "usage: %s sync [--force] [--check [--verbose]]\n", brand.Name)
+		fmt.Fprint(s.out, syncCheckHelp)
+		return nil
+	}
+	if len(positional) > 0 {
+		return apperr.New(apperr.Usage, "sync takes no arguments")
+	}
+	if *check {
+		home, err := loadHomeToRead(s, g)
+		if err != nil {
+			return err
+		}
+		items, err := core.New(home).CheckSync(ctx, *force)
+		if err != nil {
+			return err
+		}
+		return printSyncCheck(s, items, *verbose)
+	}
+	if *verbose {
+		return apperr.New(apperr.Usage, "sync --verbose requires --check")
 	}
 	home, err := loadHome(s, g)
 	if err != nil {
 		return err
 	}
-	_, err = core.New(home).Sync(ctx, force, s.output())
+	_, err = core.New(home).Sync(ctx, *force, s.output())
 	return err
+}
+
+// shownPath keeps one item per line and the path a single field: a path
+// with a space, a quote or a character that is not printable, such as a
+// stray link someone named by hand, is printed Go-quoted with each space
+// as \x20, which strconv.Unquote reverses.
+func shownPath(path string) string {
+	plain := strings.IndexFunc(path, func(r rune) bool {
+		return r == ' ' || r == '"' || !unicode.IsPrint(r)
+	}) < 0
+	if plain {
+		return path
+	}
+	return strings.ReplaceAll(strconv.Quote(path), " ", `\x20`)
+}
+
+func printSyncCheck(s streams, items []core.SyncItem, verbose bool) error {
+	changed := false
+	printed := false
+	for _, item := range items {
+		if item.Status == genfile.Unchanged && !verbose {
+			continue
+		}
+		line := fmt.Sprintf("%-15s  %s", item.Status, shownPath(item.Path))
+		if item.Note != "" {
+			line += "  " + item.Note
+		}
+		if _, err := fmt.Fprintln(s.out, line); err != nil {
+			return err
+		}
+		printed = true
+		changed = changed || item.Status != genfile.Unchanged
+	}
+	if changed {
+		return apperr.Exit(apperr.ExitFailed)
+	}
+	if !printed {
+		_, err := fmt.Fprintln(s.out, "already up to date")
+		return err
+	}
+	return nil
 }

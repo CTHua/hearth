@@ -363,3 +363,38 @@ func TestCorruptStateIsAnErrorAndWritesNothing(t *testing.T) {
 		t.Errorf("err %v", err)
 	}
 }
+
+// editOnFirstLine edits a file when sync reports its first file, after the
+// plan for every file is made.
+type editOnFirstLine struct {
+	t      *testing.T
+	file   string
+	edited bool
+	out    bytes.Buffer
+}
+
+func (w *editOnFirstLine) Write(p []byte) (int, error) {
+	if !w.edited {
+		w.edited = true
+		write(w.t, w.file, userTOML)
+	}
+	return w.out.Write(p)
+}
+
+func TestFileEditedDuringSyncIsLeftAlone(t *testing.T) {
+	h := home(t, []string{claude, codex}, []string{"docs"})
+	syncHome(t, h, false)
+	h.Personal.MCP = chosen
+	out := &editOnFirstLine{t: t, file: path(h, mcp.CodexFile)}
+	var stderr bytes.Buffer
+	result, err := mcp.Sync(h, false, out, &stderr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !out.edited || read(t, path(h, mcp.CodexFile)) != userTOML {
+		t.Fatalf("edit made during sync was overwritten: %s", out.out.String())
+	}
+	if !strings.Contains(stderr.String(), failedMod+" "+mcp.CodexFile+":") || len(result.Failed) != 1 {
+		t.Fatalf("not reported: %+v %s", result, stderr.String())
+	}
+}

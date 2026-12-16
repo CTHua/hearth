@@ -1,0 +1,5 @@
+create           .agents/skills/hearth
+create           .claude/skills/hearth
+symlink-blocked  .codex/config.toml
+create           .hearth/skills/hearth/SKILL.md
+create           .mcp.json
