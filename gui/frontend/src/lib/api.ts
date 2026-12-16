@@ -32,6 +32,8 @@ import type {
   StoreVersion,
   SyncFailure,
   SyncItem,
+  SyncPreview,
+  SyncPreviewItem,
   SyncResult,
   Team,
   TeamChange,
@@ -70,6 +72,8 @@ export type {
   StoreVersion,
   SyncFailure,
   SyncItem,
+  SyncPreview,
+  SyncPreviewItem,
   SyncResult,
   Team,
   TeamChange,
@@ -342,6 +346,11 @@ export function startSyncJob(kind: string, path: string, confirmed: ForceTarget[
 /** A dry run: what a prune would remove now. */
 export function prunePreview(): Promise<Outcome<PrunePlan>> {
   return settle(() => DesktopService.PrunePreview());
+}
+
+/** An offline read: what a Home Repo sync of path would change now. */
+export function previewSyncHome(path: string): Promise<Outcome<SyncPreview>> {
+  return settle(() => DesktopService.PreviewSyncHome(path));
 }
 
 /** expected is the list the user confirmed; a different list comes back as plan with planChanged. */
