@@ -1,0 +1,2 @@
+delete           .agents/skills/retired
+update           .claude/skills/demo

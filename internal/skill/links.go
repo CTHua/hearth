@@ -155,6 +155,22 @@ func symlinkUnsupported(err error) bool {
 	return errors.Is(err, syscall.ENOTSUP) || errors.Is(err, syscall.EOPNOTSUPP) || errors.Is(err, syscall.EPERM)
 }
 
+// PlanPruneLinks lists the links PruneLinks would remove and any paths it
+// could not inspect, without changing them.
+func PlanPruneLinks(root string, keep map[string]bool,
+	managed func(root, link, dest string) bool,
+) map[string]genfile.Status {
+	changes := map[string]genfile.Status{}
+	prunableLinks(root, keep, managed, func(shown string, problem *apperr.Error) {
+		if problem != nil {
+			changes[shown] = genfile.Conflict
+			return
+		}
+		changes[shown] = genfile.Delete
+	})
+	return changes
+}
+
 // PruneLinks removes managed links in every agent's directory that keep
 // does not list ("<dir>/<name>"), and returns the removed ones. A directory
 // with a path problem is skipped. Only links this package manages are

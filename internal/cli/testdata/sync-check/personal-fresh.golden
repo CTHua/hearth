@@ -1,0 +1,4 @@
+create           .agents/skills/demo
+create           .claude/skills/demo
+clone            /home/skills/git.example.invalid/acme/skills@1111111111111111111111111111111111111111
+create           /work/.git/info/exclude

@@ -1,0 +1,3 @@
+update           .agents/skills/demo
+update           .claude/skills/demo
+clone            /home/skills/git.example.invalid/acme/skills@2222222222222222222222222222222222222222

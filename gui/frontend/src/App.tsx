@@ -671,7 +671,7 @@ export default function App() {
                           onUpgraded={onUpgraded}
                         />
                       )}
-                      {content.snapshot.mode === MODE_HOME && <SyncPreviewControl />}
+                      <SyncPreviewControl mode={content.snapshot.mode} />
                       <SyncControl mode={content.snapshot.mode} />
                     </Fragment>
                   ) : content?.kind === "machine" ? (

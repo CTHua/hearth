@@ -44,8 +44,8 @@ func runMachine(ctx context.Context, s streams, g globals, op string, args []str
 		fs.BoolVar(&all, "all", false, "sync every registered worktree")
 	}
 	if topSync {
-		fs.BoolVar(&check, flagCheck, false, "preview changes (Home Repo only)")
-		fs.BoolVar(&verbose, flagVerbose, false, "include unchanged paths with --check (Home Repo only)")
+		fs.BoolVar(&check, flagCheck, false, "preview changes in the current worktree")
+		fs.BoolVar(&verbose, flagVerbose, false, "include unchanged paths with --check")
 	}
 	pos, help, err := parseArgs(fs, args)
 	if err != nil {
@@ -68,10 +68,10 @@ func runMachine(ctx context.Context, s streams, g globals, op string, args []str
 		}
 		return nil
 	}
-	if check {
-		return apperr.New(apperr.Usage, "sync --check is currently supported only in a Home Repo")
+	if check && all {
+		return apperr.New(apperr.Usage, checkAllError)
 	}
-	if verbose {
+	if verbose && !check {
 		return apperr.New(apperr.Usage, "sync --verbose requires --check")
 	}
 	switch op {
@@ -113,7 +113,7 @@ func runMachine(ctx context.Context, s streams, g globals, op string, args []str
 			}
 			return printMachineSkills(s, rows)
 		}
-		return runProjectAction(ctx, s, file, dir, op, pos, force)
+		return runProjectAction(ctx, s, file, dir, op, pos, force, check, verbose)
 	}
 	given := setFlags(fs)
 	pin := givenValue(given, flagCommit, &commit)
@@ -164,7 +164,9 @@ func runMachine(ctx context.Context, s streams, g globals, op string, args []str
 }
 
 // runProjectAction runs the same selection or worktree sync used by the project UI.
-func runProjectAction(ctx context.Context, s streams, file, dir, op string, names []string, force bool) error {
+func runProjectAction(ctx context.Context, s streams, file, dir, op string, names []string,
+	force, check, verbose bool,
+) error {
 	git, err := gitx.New(ctx)
 	if err != nil {
 		return err
@@ -172,6 +174,13 @@ func runProjectAction(ctx context.Context, s streams, file, dir, op string, name
 	wt, err := git.Project(ctx, dir)
 	if err != nil {
 		return err
+	}
+	if check {
+		items, err := core.NewProjectToRead(git, wt, file).CheckSync(ctx, force)
+		if err != nil {
+			return err
+		}
+		return printSyncCheck(s, items, verbose)
 	}
 	actions, err := core.NewProject(git, wt, file)
 	if err != nil {

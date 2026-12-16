@@ -14,7 +14,8 @@ import (
 	"github.com/CTHua/hearth/internal/subagent"
 )
 
-// SyncItem describes one path relative to the Home Repo.
+// SyncItem describes a path relative to the Home Repo or worktree.
+// Personal store and shared exclude paths are absolute.
 type SyncItem struct {
 	Path   string
 	Status genfile.Status
@@ -72,9 +73,13 @@ func (s *Service) CheckSync(ctx context.Context, force bool) ([]SyncItem, error)
 		return nil, err
 	}
 	plan.addGenerated(servers, agents)
+	return plan.sorted(), nil
+}
+
+func (plan syncPlan) sorted() []SyncItem {
 	return slices.SortedFunc(maps.Values(plan), func(a, b SyncItem) int {
 		return cmp.Compare(a.Path, b.Path)
-	}), nil
+	})
 }
 
 // addGenerated accounts for both owners of the shared state file. A

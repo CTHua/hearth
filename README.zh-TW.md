@@ -244,15 +244,27 @@ exit code：`0` 成功；`1` 有 repo、skill 或產生的檔案失敗；`2` 設
 
 `hearth init` 產生的 Home Repo 有自己的 README，寫了完整的檔案格式、規則和錯誤類別，來源在 [`template/home/README.md`](template/home/README.md)。
 
-### 預覽 Home Repo 的同步結果
+### 預覽同步結果
 
-在 Home Repo 跑 `hearth sync --check` 可以預覽變更，不寫檔、不拿目錄鎖，也不連網。例如，手改 Claude 的 MCP 設定檔後再停用一個 server，sync 仍會更新 Codex 的設定檔。
+跑 `hearth sync --check` 可以預覽變更，不寫檔、不拿目錄鎖，也不連網。例如，在 Home Repo 手改 Claude 的 MCP 設定檔後再停用一個 server，sync 仍會更新 Codex 的設定檔。
 
 ```text
 $ hearth sync --check
 update           .codex/config.toml
 hand-edited      .mcp.json
 ```
+
+在個人專案裡，`--check` 只預覽目前的 worktree，不能和 `--all` 一起用。連結的路徑從 worktree 根目錄算起。store checkout 和共用的 Git exclude 檔會列出絕對路徑，方便找到 worktree 以外的檔案。
+
+```text
+$ hearth sync --check
+create           .agents/skills/demo
+create           .claude/skills/demo
+clone            /home/alex/.hearth/skills/git.example.invalid/acme/skills@1111111111111111111111111111111111111111
+update           /home/alex/work/app/.git/info/exclude
+```
+
+如果 store checkout 裡有已追蹤的檔案被修改、HEAD 不在指定的 commit，或 HEAD 仍指向分支，預覽會列出 `conflict` 並附註 `modified`。加上 `--check --force`，就能看到哪些 checkout 會被整個替換（`overwrite`）。如果只多了未追蹤的檔案，即使加上 `--force` 也算 `unchanged`。
 
 | 狀態 | sync 會怎麼做 |
 | --- | --- |
@@ -265,9 +277,9 @@ hand-edited      .mcp.json
 | `invalid` | 選取的 skill 或 subagent 來源無效，sync 會報錯。 |
 | `unchanged` | 不需變更。加上 `--check --verbose` 才會列出。 |
 
-只有 Home Repo 支援預覽。全部都已同步時 exit code 是 `0`，有任何變更或上述問題是 `1`，設定、用法或環境錯誤是 `2`。沒有要列的項目時會印出 `already up to date`。
+全部都已同步時 exit code 是 `0`，有任何變更或上述問題是 `1`，設定、用法或環境錯誤是 `2`。沒有要列的項目時會印出 `already up to date`。
 
-離線預覽無法保證 clone 或換 pin 一定成功，可能遇到權限問題，或遠端沒有目前的 commit。預覽也假設新 pin 包含每個選取的 `SKILL.md`。如果缺檔，實際 sync 會回報該 skill 無效，跳過原本預計建立的連結。
+離線預覽無法保證 clone 或換 pin 一定成功，可能遇到權限問題，或遠端沒有目前的 commit。預覽會假設新 pin、還沒 clone 或即將替換的 checkout 都包含每個選取的 `SKILL.md`。如果缺檔，實際 sync 會回報該 skill 無效，跳過原本預計建立的連結。
 
 ## 升級
 

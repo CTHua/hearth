@@ -1,0 +1,3 @@
+conflict         .agents/skills/demo
+clone            /home/skills/git.example.invalid/acme/skills@1111111111111111111111111111111111111111
+update           /work/.git/info/exclude

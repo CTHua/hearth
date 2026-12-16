@@ -47,7 +47,7 @@ var _ ProjectActions = (*ProjectService)(nil)
 
 // NewProject checks the personal file before opening actions for wt.
 func NewProject(g *gitx.Git, wt gitx.Worktree, file string) (*ProjectService, error) {
-	s := &ProjectService{git: g, wt: wt, file: file}
+	s := NewProjectToRead(g, wt, file)
 	if _, err := loadMachine(s.file); err != nil {
 		// A writer may hold the personal file mid-change; say so instead.
 		if busy := dirlock.Busy(filepath.Dir(s.file)); busy != nil {
@@ -56,6 +56,12 @@ func NewProject(g *gitx.Git, wt gitx.Worktree, file string) (*ProjectService, er
 		return nil, err
 	}
 	return s, nil
+}
+
+// NewProjectToRead defers loading the personal file to the action, without
+// probing the writer lock even if the file cannot be read.
+func NewProjectToRead(g *gitx.Git, wt gitx.Worktree, file string) *ProjectService {
+	return &ProjectService{git: g, wt: wt, file: file}
 }
 
 // Project returns the effective agents from the current personal file.

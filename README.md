@@ -246,15 +246,27 @@ Exit codes: `0` success, `1` a repo, skill, or generated file failed, `2` config
 
 The Home Repo that `hearth init` writes has its own README with every file format, rule, and error category. Its source is [`template/home/README.md`](template/home/README.md).
 
-### Preview a Home Repo sync
+### Preview a sync
 
-Run `hearth sync --check` in a Home Repo to preview changes without writing files, taking the directory lock or contacting a remote. For example, if you edited Claude’s MCP file and then disabled a server, sync can still update Codex’s file.
+Run `hearth sync --check` to preview changes without writing files, taking the directory lock or contacting a remote. In a Home Repo, for example, if you edited Claude’s MCP file and then disabled a server, sync can still update Codex’s file.
 
 ```text
 $ hearth sync --check
 update           .codex/config.toml
 hand-edited      .mcp.json
 ```
+
+In a personal project, `--check` covers only the current worktree. You can't combine it with `--all`. Links are relative to the worktree root. The store checkout and shared Git exclude file use absolute paths, so you can find them even when they live outside the worktree.
+
+```text
+$ hearth sync --check
+create           .agents/skills/demo
+create           .claude/skills/demo
+clone            /home/alex/.hearth/skills/git.example.invalid/acme/skills@1111111111111111111111111111111111111111
+update           /home/alex/work/app/.git/info/exclude
+```
+
+A store checkout with changes to tracked files, a different commit or an attached HEAD appears as `conflict` with the note `modified`. Use `--check --force` to see which checkouts sync would replace in full (`overwrite`). Untracked files alone leave a checkout `unchanged`, even with `--force`.
 
 | Status | What sync would do |
 | --- | --- |
@@ -267,9 +279,9 @@ hand-edited      .mcp.json
 | `invalid` | Report a broken skill or subagent source. |
 | `unchanged` | Leave the path as it is. Only shown with `--check --verbose`. |
 
-The check exits `0` when everything is up to date, `1` for any change or problem listed above, and `2` for a configuration, usage or environment error. With no rows to show, it prints `already up to date`. Only Home Repos support this preview.
+The check exits `0` when everything is up to date, `1` for any change or problem listed above, and `2` for a configuration, usage or environment error. With no rows to show, it prints `already up to date`.
 
-The offline check cannot guarantee a clone or pin update will succeed. Access may fail or the remote may lack the current commit. It assumes a new pin contains each selected `SKILL.md`. If one is missing, sync reports the invalid skill and skips its planned link.
+The offline check cannot guarantee a clone or pin update will succeed. Access may fail or the remote may lack the current commit. It assumes each new pin and each checkout to be cloned or replaced contains every selected `SKILL.md`. If one is missing, sync reports the invalid skill and skips its planned link.
 
 ## Upgrading
 
