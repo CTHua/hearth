@@ -174,8 +174,12 @@ func TestMachineAndProjectWrites(t *testing.T) {
 		t.Fatal(rows)
 	}
 	p := data(t, b.SetProjectSkills(ctx, linked, []string{"tools"}, true)).Project
-	if len(p.Skills) != 2 || !p.Skills[0].Enabled || !p.Skills[1].Enabled {
+	// The catalog's two rows, then the built-in skill's.
+	if len(p.Skills) != 3 || !p.Skills[0].Enabled || !p.Skills[1].Enabled {
 		t.Fatal(p.Skills)
+	}
+	if builtin := p.Skills[2]; builtin.Name != brand.BuiltinSkill || !builtin.Builtin || builtin.Commit != "" || builtin.ProjectPin {
+		t.Fatal(builtin)
 	}
 	if !slices.Contains(listed(t, b), backend.Folder{Path: p.Root, Registered: true}) {
 		t.Fatal("first write did not register the linked worktree")

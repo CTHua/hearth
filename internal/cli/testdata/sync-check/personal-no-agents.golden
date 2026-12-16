@@ -1,3 +1,5 @@
 delete           .agents/skills/demo
+delete           .agents/skills/hearth
 delete           .claude/skills/demo
+delete           .claude/skills/hearth
 update           /work/.git/info/exclude

@@ -15,6 +15,7 @@ import (
 	"github.com/CTHua/hearth/internal/core"
 	"github.com/CTHua/hearth/internal/dirlock"
 	"github.com/CTHua/hearth/internal/gittest"
+	"github.com/CTHua/hearth/internal/skill"
 	"github.com/CTHua/hearth/internal/upgrade"
 	"github.com/CTHua/hearth/internal/version"
 )
@@ -118,9 +119,10 @@ func TestMachineAndProjectActions(t *testing.T) {
 	}
 	check(onlyError(f.actions.EnableSkills([]string{firstSkill})))
 	rows, err := f.actions.ListSkills(ctx)
-	if err != nil || len(rows) != 1 || !rows[0].Enabled || rows[0].Commit != pin {
+	if err != nil || len(rows) != 2 || !rows[0].Enabled || rows[0].Commit != pin {
 		t.Fatalf("project rows: %+v, %v", rows, err)
 	}
+	expectBuiltinRow(t, rows[1], skill.NotInstalled)
 	check(onlyError(f.actions.DisableSkills([]string{firstSkill})))
 	check(f.actions.Unpin(firstSkill))
 	check(onlyError(f.actions.Sync(ctx, out)))

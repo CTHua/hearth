@@ -23,13 +23,18 @@ func readProject(ctx context.Context, actions core.ProjectActions) (ProjectSnaps
 		Key: info.Key, Root: info.Root, Agents: stringsList(info.Agents), AgentsSet: info.AgentsSet,
 		Skills: make([]ProjectSkill, 0, len(rows)),
 	}
+	// The built-in skill's row is not part of the catalog the hint is about.
+	catalog := 0
 	for _, row := range rows {
 		snap.Skills = append(snap.Skills, ProjectSkill{
-			Name: row.Name, Group: row.Group, Commit: row.Commit, ProjectPin: row.ProjectPin,
+			Name: row.Name, Builtin: row.Builtin, Group: row.Group, Commit: row.Commit, ProjectPin: row.ProjectPin,
 			Enabled: row.Enabled, Status: string(row.State), Detail: row.Detail, Invalid: row.Invalid,
 		})
+		if !row.Builtin {
+			catalog++
+		}
 	}
-	if len(rows) == 0 {
+	if catalog == 0 {
 		snap.EmptyHint = brand.ProjectEmptyHint
 	}
 	return snap, nil

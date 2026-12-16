@@ -51,6 +51,9 @@ func Versions(ctx context.Context, home string) ([]Version, error) {
 		if !d.IsDir() || path == root {
 			return nil
 		}
+		if d.Name() == builtinDir && filepath.Dir(path) == root {
+			return filepath.SkipDir
+		}
 		name, pin, leaf := strings.Cut(d.Name(), "@")
 		if !leaf {
 			// An in-progress clone (or a stranded directory swap) may contain

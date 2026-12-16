@@ -20,8 +20,8 @@ For engineers and AI coding agents working in this repo. `CLAUDE.md` loads only 
 | `internal/gitx` | Runs git with the inherited git local env vars removed and enumerates the worktrees of a registered main or bare repo |
 | `internal/checkout` | Read-only status check of one checkout; the symlink check on the path and the checkout root check are also used by `internal/skill` |
 | `internal/clone` | Clones one product, or confirms an existing checkout |
-| `internal/skill` | The three skill sources, expansion of group members (one checkout per entry, each member checks its own `SKILL.md`), status, detached-commit install and pin changes, per-agent links, and `skill add` listing remote skills (`git clone --no-checkout` into the system temporary directory plus `git ls-tree`, reading only one blob, `.claude-plugin/plugin.json`); the built-in skills' `SKILL.md` files are in `internal/skill/builtin/` (go:embed) |
-| `internal/store` | Installs, lists, sizes and prunes shared detached checkouts keyed by host, repo path and full commit |
+| `internal/skill` | The three skill sources, expansion of group members (one checkout per entry, each member checks its own `SKILL.md`), status, detached-commit install and pin changes, per-agent links, and `skill add` listing remote skills (`git clone --no-checkout` into the system temporary directory plus `git ls-tree`, reading only one blob, `.claude-plugin/plugin.json`); the built-in skills' `SKILL.md` files are in `internal/skill/builtin/` (go:embed): the Home Repo's at the top, the personal projects' in `personal/` |
+| `internal/store` | Installs, lists, sizes and prunes shared detached checkouts keyed by host, repo path and full commit; owns the reserved `_builtin/` directory that holds the personal projects' built-in skill, which listing and pruning skip |
 | `internal/dirlock` | Nonblocking advisory lock on a directory, shared by core and upgrade |
 | `internal/dirswap` | Replaces a non-empty directory, moving the original back if it fails midway |
 | `internal/detect` | Detects the protocol with `git ls-remote` |
@@ -41,6 +41,9 @@ For engineers and AI coding agents working in this repo. `CLAUDE.md` loads only 
   and links in the current worktree. With `--all` it syncs every registered worktree. Only links resolving into the store are managed.
   Force replaces a modified store checkout and preserves foreign links and files.
   Personal `sync --check` previews only the current worktree, reads without probing or taking the lock, and never creates `$HEARTH_HOME`.
+- A registered personal project with an agent also gets the built-in skill: one shared file, `$HEARTH_HOME/skills/_builtin/hearth/SKILL.md`,
+  rewritten whenever its content differs (`--force` changes nothing for it), and one link per chosen agent. It cannot be toggled and is not
+  counted as a selection. Without an agent, or on project removal, only the links are removed; the file stays for the other projects.
 - Project pins apply to whole catalog entries. Project removal cleans managed links in every worktree and the shared exclude block
   before unregistering. Store prune retains catalog pins, project pins and versions linked in registered worktrees.
   Only explicit prune removes unused versions, including their untracked files. Dry-run reports the same candidates.

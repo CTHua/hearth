@@ -7,15 +7,18 @@ import (
 	"path/filepath"
 	"slices"
 
+	"github.com/CTHua/hearth/internal/brand"
 	"github.com/CTHua/hearth/internal/checkout"
 	"github.com/CTHua/hearth/internal/config"
+	"github.com/CTHua/hearth/internal/genfile"
 	"github.com/CTHua/hearth/internal/skill"
 	"github.com/CTHua/hearth/internal/store"
 )
 
-// ProjectSkillRow describes one catalog member at its effective project pin.
+// ProjectSkillRow describes a catalog member at its effective pin or the built-in skill.
 type ProjectSkillRow struct {
 	Name       string
+	Builtin    bool
 	Group      string
 	Commit     string
 	ProjectPin bool
@@ -32,7 +35,7 @@ func (s *ProjectService) ListSkills(ctx context.Context) ([]ProjectSkillRow, err
 	if err != nil {
 		return nil, err
 	}
-	p := m.Project(s.wt.Key)
+	p, registered := m.LookupProject(s.wt.Key)
 	home := filepath.Dir(s.file)
 	storeRoot := filepath.Join(home, store.Dir)
 	chosen := chosenSkills(p)
@@ -60,13 +63,37 @@ func (s *ProjectService) ListSkills(ctx context.Context) ([]ProjectSkillRow, err
 		if row.Enabled && len(m.Agents) > 0 {
 			row.inspectCheckout(home, rel, item)
 		}
-		target := filepath.Join(path, item.Subdir)
-		for _, agent := range config.Agents() {
-			row.inspectLink(s.wt.Root, storeRoot, target, agent, slices.Contains(m.Agents, agent))
-		}
+		row.inspectLinks(s.wt.Root, storeRoot, filepath.Join(path, item.Subdir), m.Agents)
 		rows = append(rows, row)
 	}
+	if registered {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		rows = append(rows, s.builtinRow(home, m.Agents))
+	}
 	return rows, nil
+}
+
+func (s *ProjectService) builtinRow(home string, agents []string) ProjectSkillRow {
+	row := ProjectSkillRow{Name: brand.BuiltinSkill, Builtin: true, Enabled: len(agents) > 0, State: skill.OK}
+	if !row.Enabled {
+		row.State = skill.Disabled
+		return row
+	}
+	path, status, problem := store.PlanBuiltin(home)
+	if problem != nil {
+		row.note(skill.LinkConflict, problem.Error())
+		return row
+	}
+	switch status {
+	case genfile.Create:
+		row.note(skill.NotInstalled, path+" is missing")
+	case genfile.Update:
+		row.note(skill.NotInstalled, path+" differs from this build")
+	}
+	row.inspectLinks(s.wt.Root, filepath.Join(home, store.Dir), filepath.Dir(path), agents)
+	return row
 }
 
 func chosenSkills(p config.Project) map[string]bool {
@@ -119,6 +146,12 @@ func (r *ProjectSkillRow) inspectCheckout(home, rel string, item skill.Item) {
 		if issue := skill.VerifySubdir(path, item.Name, item.Subdir, r.Commit); issue != nil {
 			r.note(skill.SkillInvalid, issue.Message)
 		}
+	}
+}
+
+func (r *ProjectSkillRow) inspectLinks(worktree, storeRoot, expected string, agents []string) {
+	for _, agent := range config.Agents() {
+		r.inspectLink(worktree, storeRoot, expected, agent, slices.Contains(agents, agent))
 	}
 }
 

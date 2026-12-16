@@ -143,6 +143,8 @@ hearth sync
 
 清單、各專案開關與選填的 `[projects.pins]` 都在 `$HEARTH_HOME/config.toml`，預設為 `~/.hearth/config.toml`。啟用的 agent 會取得指向共用 checkout 的連結。在 Git repo 以外也能用 `skill list`、`skill update` 和 `skill remove` 管理清單。在專案執行 `skill disable demo` 再 `sync` 會移除連結。`sync --force` 和 `skill sync --force` 會重建被改過的 store checkout，連同裡面的未追蹤檔一起替換。
 
+已註冊的專案（開過 skill 或設過 pin）另外會有一個內建的 `hearth` skill，每個啟用的 agent 各有一個連結。它告訴 agent 該跑哪個 `hearth` 指令，不要自己建 skill 連結或手改個人設定檔。所有專案共用一份 `$HEARTH_HOME/skills/_builtin/hearth/SKILL.md`，內容和這一版不同時 `sync` 會整份重寫。它不能單獨關掉：`agents` 是空的，或跑過 `hearth project remove`，連結才會移除。worktree 裡如果已經有你自己放的 `.claude/skills/hearth` 或 `.agents/skills/hearth`，`sync` 會回報 unmanaged path、不動它，加 `--force` 也一樣。exclude 區塊是整個 repo 的 worktree 共用的，照樣會列出這個路徑，所以它沒被 git 追蹤時不會出現在 `git status`；把它改名，兩件事都解決。
+
 同一個 repo 的 worktree 共用開關和 Git exclude 檔。預設的 `sync` 只更新目前的 worktree。
 關掉 skill 並在第一個 worktree 同步後，其他 worktree 的 Git status 會看見舊連結，直到在各自的 worktree 跑過 `sync`。
 
@@ -207,7 +209,7 @@ agent 請從 Home Repo 根目錄啟動。Claude Code 從 `products/<name>/` 啟�
 
 ### 個人專案的介面
 
-在個人專案（Home Repo 以外的 Git worktree）裡，在終端機不帶參數跑 `hearth`，或跑 `hearth ui`，會開一個只有一個畫面的介面，改的是 `$HEARTH_HOME/config.toml`。清單裡每個 skill 一列，有開關、群組、commit（`(project pin)` 表示用 `[projects.pins]` 覆寫的版本），以及在目前 worktree 的狀態。標題列出專案、目前的 worktree（linked worktree 才列）、agent 和已開的數量。清單是空的時候，畫面會提示用 `hearth skill add <url>` 加 skill。
+在個人專案（Home Repo 以外的 Git worktree）裡，在終端機不帶參數跑 `hearth`，或跑 `hearth ui`，會開一個只有一個畫面的介面，改的是 `$HEARTH_HOME/config.toml`。清單裡每個 skill 一列，有開關、群組、commit（`(project pin)` 表示用 `[projects.pins]` 覆寫的版本），以及在目前 worktree 的狀態。標題列出專案、目前的 worktree（linked worktree 才列）、agent 和已開的數量。已註冊的專案，清單最後一列是內建的 `hearth` skill，標成 `[■]`，不能切換。清單是空的時候，畫面會提示用 `hearth skill add <url>` 加 skill。
 
 - `space` 開或關這個專案的 skill，馬上存檔，效果和 `hearth skill enable`、`disable` 相同；在群組的標題列按會切整組。無效且沒開的 skill 不能開。
 - `s` 同步目前的 worktree，效果和 `hearth sync` 相同（不帶 `--force`）。失敗時每個 skill 的原因留在那一列，直到下一次同步，或切換開關而重新讀取狀態。

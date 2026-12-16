@@ -249,6 +249,77 @@ func TestProjectEmptyListShowsHowToAdd(t *testing.T) {
 	}
 }
 
+func TestProjectBuiltinRow(t *testing.T) {
+	const missingWhy = "claude: link missing"
+	f := newProjectFake()
+	f.skills = append(f.skills, core.ProjectSkillRow{Name: brand.BuiltinSkill, Builtin: true, Enabled: true, State: skill.LinkMissing, Detail: missingWhy})
+	m := newProjectModel(f)
+	m.Update(tea.WindowSizeMsg{Width: 120, Height: 24})
+	line, _ := projectLine(t, m, "[■]", brand.BuiltinSkill)
+	for _, want := range []string{string(skill.LinkMissing), missingWhy} {
+		if !strings.Contains(line, want) {
+			t.Errorf("built-in row %q lacks %q", line, want)
+		}
+	}
+	// It has no commit: its COMMIT cell, between that header and the next, is blank.
+	header, _ := projectLine(t, m, "COMMIT", "STATUS")
+	from := lipgloss.Width(header[:strings.Index(header, "COMMIT")])
+	to := lipgloss.Width(header[:strings.Index(header, "STATUS")])
+	if cell := string([]rune(line)[from:to]); strings.TrimSpace(cell) != "" {
+		t.Errorf("built-in row shows a commit %q:\n%s", cell, projectScreen(m))
+	}
+	if strings.Contains(projectScreen(m), brand.ProjectEmptyHint) {
+		t.Error("the empty hint showed with a catalog")
+	}
+	const cannotToggle = "the built-in skill is installed whenever an agent is chosen; it cannot be toggled"
+	// space writes nothing.
+	pressProject(m, "down", "down", "down", "down", "down")
+	if row := projectCursorRow(t, m); !strings.Contains(row, brand.BuiltinSkill) {
+		t.Fatalf("cursor on %q", row)
+	}
+	pressProject(m, "space")
+	expectProjectCalls(t, f)
+	expectProjectScreen(t, m, cannotToggle)
+	if pressProject(m, "q"); m.SyncOnQuit() {
+		t.Error("space on the built-in row left a change to sync")
+	}
+	// Neither does a click on its box. A fresh screen has no message yet, so
+	// the one shown afterwards comes from the click.
+	m = newProjectModel(f)
+	m.Update(tea.WindowSizeMsg{Width: 120, Height: 24})
+	line, y := projectLine(t, m, "[■]", brand.BuiltinSkill)
+	if strings.Contains(projectScreen(m), cannotToggle) {
+		t.Fatal("a fresh screen already shows the message")
+	}
+	x := lipgloss.Width(line[:strings.Index(line, "[■]")])
+	m.Update(tea.MouseClickMsg{X: x + 1, Y: y, Button: tea.MouseLeft})
+	expectProjectCalls(t, f)
+	expectProjectScreen(t, m, cannotToggle)
+	if pressProject(m, "q"); m.SyncOnQuit() {
+		t.Error("a click on the built-in row left a change to sync")
+	}
+	// A failed sync's reason stays on its row like the others'.
+	f.syncResult = core.ProjectSyncResult{SkillErrors: map[string]error{brand.BuiltinSkill: errors.New("reason-builtin")}}
+	f.syncErr = f.syncResult.SkillErrors[brand.BuiltinSkill]
+	m = newProjectModel(f)
+	m.Update(tea.WindowSizeMsg{Width: 120, Height: 24})
+	runProjectJob(t, m, pressProject(m, "s"))
+	projectLine(t, m, "[■]", brand.BuiltinSkill, "reason-builtin")
+	expectProjectScreen(t, m, "1 skill(s) failed")
+}
+
+func TestProjectEmptyCatalogKeepsHintWithBuiltinRow(t *testing.T) {
+	f := newProjectFake()
+	f.skills = []core.ProjectSkillRow{{Name: brand.BuiltinSkill, Builtin: true, Enabled: true, State: skill.OK}}
+	m := newProjectModel(f)
+	m.Update(tea.WindowSizeMsg{Width: 120, Height: 24})
+	expectProjectScreen(t, m, brand.ProjectEmptyHint)
+	projectLine(t, m, "[■]", brand.BuiltinSkill, string(skill.OK))
+	pressProject(m, "space")
+	expectProjectCalls(t, f)
+	expectProjectScreen(t, m, "cannot be toggled")
+}
+
 func TestProjectTitle(t *testing.T) {
 	f := newProjectFake()
 	f.skills[0].ProjectPin = true

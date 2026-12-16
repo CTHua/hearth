@@ -235,3 +235,33 @@ func TestRemoveMissingProjectThroughAlias(t *testing.T) {
 		t.Fatal(list.stdout)
 	}
 }
+
+func TestPersonalBuiltinWorktrees(t *testing.T) {
+	p := newPersonalCheck(t)
+	linked := at(t.TempDir(), "linked")
+	skipped := at(newHome(t), "nested")
+	for _, path := range []string{linked, skipped} {
+		gittest.Git(t, p.work, "worktree", "add", "--detach", path)
+	}
+	other := t.TempDir()
+	gittest.Git(t, other, "init")
+	machineRun(t, other, "skill", "pin", "demo", p.newer).expect(t, exitOK, "")
+	exclude := at(p.work, projectExclude)
+	before := read(t, exclude)
+	machineRun(t, p.home, "sync", "--all").expect(t, exitOK, "skipping "+physicalPath(t, skipped)+" inside Home Repo")
+	for _, work := range []string{p.work, linked, other} {
+		expectBuiltinLinks(t, p.home, work)
+	}
+	for _, link := range []string{claudeBuiltin, agentsBuiltin} {
+		expectAbsent(t, at(skipped, link))
+	}
+	machineRun(t, p.home, "project", "remove", p.work).expect(t, exitOK, "")
+	for _, work := range []string{p.work, linked} {
+		expectAbsent(t, at(work, claudeBuiltin))
+		expectAbsent(t, at(work, agentsBuiltin))
+	}
+	if read(t, exclude) != before {
+		t.Fatal("project remove left an exclude block")
+	}
+	expectBuiltinLinks(t, p.home, other)
+}

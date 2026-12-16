@@ -298,6 +298,10 @@ func (m *ProjectModel) toggle() {
 		return
 	}
 	row := m.snap.skills[line.skill]
+	if row.Builtin {
+		m.messages = []string{msgBuiltin}
+		return
+	}
 	// core would only refuse it, and the row already says why.
 	if row.Invalid != "" && !row.Enabled {
 		m.messages = []string{fmt.Sprintf(msgProjectInvalid, row.Name, row.Invalid)}

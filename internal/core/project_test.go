@@ -85,8 +85,12 @@ func (f projectFixture) rows(t *testing.T) []core.ProjectSkillRow {
 func (f projectFixture) expectState(t *testing.T, want skill.State) {
 	t.Helper()
 	rows := f.rows(t)
-	if len(rows) != 1 {
-		t.Fatalf("got %d rows, want one", len(rows))
+	count := 1
+	if _, registered := f.load(t).LookupProject(f.wt.Key); registered {
+		count++
+	}
+	if len(rows) != count {
+		t.Fatalf("got %d rows, want %d", len(rows), count)
 	}
 	if rows[0].State != want {
 		t.Fatalf("row %+v, want state %s", rows[0], want)
@@ -326,9 +330,10 @@ func TestProjectChoicesReloadPersonalFile(t *testing.T) {
 	m.Projects[1].Pins = map[string]string{group.Name: pinB}
 	f.save(t, m)
 	rows := f.rows(t)
-	if len(rows) != len(want)+1 {
-		t.Fatalf("got %d catalog rows", len(rows))
+	if len(rows) != len(want)+2 {
+		t.Fatalf("got %d project rows", len(rows))
 	}
+	expectBuiltinRow(t, rows[len(rows)-1], skill.NotInstalled)
 	for i, name := range want {
 		expectCatalogRow(t, rows[i], name, group.Name, pinB, true, true)
 	}
@@ -451,4 +456,73 @@ func TestProjectActionsRejectBrokenReload(t *testing.T) {
 	if got := readProjectFile(t, f.file); got != broken {
 		t.Fatal("an action overwrote the broken personal file")
 	}
+}
+
+func expectBuiltinRow(t *testing.T, row core.ProjectSkillRow, state skill.State) {
+	t.Helper()
+	if !row.Builtin || row.Name != brand.BuiltinSkill || row.Group != "" || row.Commit != "" || row.ProjectPin || row.Invalid != "" {
+		t.Fatalf("unexpected built-in row: %+v", row)
+	}
+	if row.Enabled != (state != skill.Disabled) || row.State != state {
+		t.Fatalf("row %+v, want state %s", row, state)
+	}
+	if (row.Detail == "") != (state == skill.OK || state == skill.Disabled) {
+		t.Fatalf("unexpected detail for %s: %q", state, row.Detail)
+	}
+}
+
+func TestProjectBuiltinStates(t *testing.T) {
+	f := newProjectFixture(t)
+	m := f.load(t)
+	m.Projects = []config.Project{{Path: t.TempDir()}}
+	f.save(t, m)
+	if rows := f.rows(t); len(rows) != 0 {
+		t.Fatal(rows)
+	}
+	m.Projects = append(m.Projects, config.Project{Path: f.wt.Key})
+	f.save(t, m)
+	check := func(state skill.State) {
+		t.Helper()
+		rows := f.rows(t)
+		if len(rows) != 1 {
+			t.Fatal(rows)
+		}
+		expectBuiltinRow(t, rows[0], state)
+	}
+	check(skill.NotInstalled)
+	home := filepath.Dir(f.file)
+	target, err := store.EnsureBuiltin(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	check(skill.LinkMissing)
+	out := core.Output{Out: io.Discard, Err: io.Discard}
+	if _, err := f.actions.Sync(t.Context(), out); err != nil {
+		t.Fatal(err)
+	}
+	check(skill.OK)
+	file := filepath.Join(target, skill.File)
+	writeFile(t, file, "old build")
+	check(skill.NotInstalled)
+	writeFile(t, file, skill.PersonalBuiltin())
+	link := filepath.Join(f.wt.Root, skill.AgentDir(config.AgentClaude), brand.BuiltinSkill)
+	if err := os.Remove(link); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(f.target(t, pinA), link); err != nil {
+		t.Fatal(err)
+	}
+	check(skill.LinkStale)
+	if err := os.Remove(link); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, link, "mine")
+	check(skill.LinkConflict)
+	result, err := f.actions.Sync(t.Context(), out)
+	if err == nil || result.SkillErrors[brand.BuiltinSkill] == nil || len(result.GeneralErrors) != 0 {
+		t.Fatalf("expected a built-in link failure, got %+v, %v", result, err)
+	}
+	m.Agents = []string{}
+	f.save(t, m)
+	check(skill.Disabled)
 }

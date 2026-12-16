@@ -1,4 +1,7 @@
 unchanged        .agents/skills/demo
+unchanged        .agents/skills/hearth
 unchanged        .claude/skills/demo
+unchanged        .claude/skills/hearth
+unchanged        /home/skills/_builtin/hearth/SKILL.md
 unchanged        /home/skills/git.example.invalid/acme/skills@1111111111111111111111111111111111111111
 unchanged        /work/.git/info/exclude

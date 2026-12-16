@@ -1,3 +1,6 @@
 conflict         .agents/skills/demo
+create           .agents/skills/hearth
+create           .claude/skills/hearth
+create           /home/skills/_builtin/hearth/SKILL.md
 clone            /home/skills/git.example.invalid/acme/skills@1111111111111111111111111111111111111111
 update           /work/.git/info/exclude

@@ -143,6 +143,8 @@ hearth sync
 
 The catalog, project choices and optional per-entry `[projects.pins]` overrides live in `$HEARTH_HOME/config.toml` (default `~/.hearth/config.toml`). Each enabled agent gets a link to the shared checkout. Use `skill list`, `skill update` and `skill remove` to manage the catalog even outside a Git repo. Use `skill disable demo` followed by `sync` to remove project links. Both `sync --force` and `skill sync --force` replace modified store checkouts, including their untracked files.
 
+A registered project (one where you have enabled a skill or set a pin) also gets a built-in `hearth` skill, linked for each enabled agent. It tells the agent which `hearth` command to run instead of making skill links or editing the personal config by hand. Every project shares one copy, `$HEARTH_HOME/skills/_builtin/hearth/SKILL.md`, which `sync` rewrites whenever its content differs from this version's. It cannot be turned off on its own: its links go away when `agents` is empty or after `hearth project remove`. If a worktree already holds a path of your own at `.claude/skills/hearth` or `.agents/skills/hearth`, `sync` reports it as an unmanaged path and leaves it alone, with `--force` too. The exclude block is shared by every worktree of the repo and still lists that path, so while it is untracked it does not show up in `git status`; renaming it resolves both.
+
 Linked worktrees share project choices and Git’s exclude file. By default, `sync` updates only the current worktree.
 After disabling a skill and syncing one worktree, its old link appears in the other worktrees’ Git status until you sync them.
 
@@ -209,7 +211,7 @@ The add form for MCP servers takes a command, URL, and environment variable name
 
 ### Personal project UI
 
-In a personal project (a Git worktree outside a Home Repo), `hearth` in a terminal with no arguments, or `hearth ui`, opens a one-screen UI over `$HEARTH_HOME/config.toml`. Each catalog skill is a row with its switch, group, commit (`(project pin)` marks a `[projects.pins]` override), and its status in the current worktree. The header shows the project, the current worktree when it is a linked one, the agents, and how many skills are on. An empty catalog shows how to add one with `hearth skill add <url>`.
+In a personal project (a Git worktree outside a Home Repo), `hearth` in a terminal with no arguments, or `hearth ui`, opens a one-screen UI over `$HEARTH_HOME/config.toml`. Each catalog skill is a row with its switch, group, commit (`(project pin)` marks a `[projects.pins]` override), and its status in the current worktree. The header shows the project, the current worktree when it is a linked one, the agents, and how many skills are on. A registered project's list ends with the built-in `hearth` skill, marked `[■]`; it cannot be switched. An empty catalog shows how to add one with `hearth skill add <url>`.
 
 - `space` turns the skill on or off for this project and saves it at once, like `hearth skill enable` or `disable`; on a group's title row it switches the whole group. An invalid skill that is off cannot be turned on.
 - `s` syncs the current worktree, like `hearth sync` (without `--force`). When it fails, each skill's reason stays on its row until the next sync, or until turning a skill on or off reads the status again.

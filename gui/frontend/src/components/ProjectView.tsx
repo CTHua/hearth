@@ -2,6 +2,7 @@ import { useState } from "react";
 import type { ReactElement, ReactNode } from "react";
 import Badge from "./Badge";
 import Button from "./Button";
+import ChoiceBadge from "./ChoiceBadge";
 import FieldDialog from "./FieldDialog";
 import HealthBar from "./HealthBar";
 import ItemCard, { CardList, GroupCard } from "./ItemCard";
@@ -21,6 +22,10 @@ import { groupChange, groupInvalidMessage, groupSkills } from "../lib/skill-grou
 import { useAction } from "../lib/use-action";
 
 const NOTHING_TO_LOOK_AT = "Nothing needs a look here.";
+// The source MineTab shows for the Home Repo's built-in skill.
+const BUILTIN_SOURCE = "builtin";
+// internal/tui/model.go msgBuiltin.
+const MSG_BUILTIN = "the built-in skill is installed whenever an agent is chosen; it cannot be toggled";
 
 export interface ProjectViewProps {
   project: ProjectSnapshot;
@@ -67,6 +72,24 @@ function skillCard(
   actions: RowActions,
 ): ReactElement {
   const health = projectSkillHealth(skill, modified);
+  // Drawn as MineTab draws the Home Repo's built-in skill: no commit, no pin, no switch.
+  if (skill.builtin) {
+    return (
+      <ItemCard
+        key={`skill:${skill.group}:${skill.name}`}
+        status={skill.status}
+        health={classify(health)}
+        name={skill.name}
+        sub={BUILTIN_SOURCE}
+        detail={health.detail}
+        control={
+          <span title={MSG_BUILTIN}>
+            <ChoiceBadge on builtin />
+          </span>
+        }
+      />
+    );
+  }
   return (
     <ItemCard
       key={`skill:${skill.group}:${skill.name}`}
@@ -226,13 +249,13 @@ export default function ProjectView({ project, problemsOnly, onProblemsOnly }: P
       </section>
       <Section id={PROJECT_SECTION.skills} title="Skills" aside={skills.length}>
         {problem !== null && <WriteProblem problem={problem} />}
-        {skills.length === 0 ? (
+        {/* Set while the catalog is empty, even with the built-in skill's row listed. */}
+        {project.emptyHint !== "" && (
           <p className="rounded-2xl border border-dashed border-line-2 px-4 py-6 text-center text-muted">
             {project.emptyHint}
           </p>
-        ) : (
-          <CardList empty={shown.length === 0 ? NOTHING_TO_LOOK_AT : null}>{shown}</CardList>
         )}
+        {skills.length > 0 && <CardList empty={shown.length === 0 ? NOTHING_TO_LOOK_AT : null}>{shown}</CardList>}
       </Section>
       {pinning !== null && (
         <FieldDialog

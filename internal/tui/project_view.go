@@ -139,10 +139,11 @@ func (m *ProjectModel) body() *rows {
 	for _, problem := range m.snap.problems {
 		b.text(gutter + messageStyle(problem).Render(problem))
 	}
+	// The built-in row is not part of the catalog, so the hint stays with it.
+	if m.catalogEmpty() && m.snap.info.Err == nil {
+		b.text(gutter + muted.Render(brand.ProjectEmptyHint))
+	}
 	if len(m.snap.skills) == 0 {
-		if m.snap.info.Err == nil {
-			b.text(gutter + muted.Render(brand.ProjectEmptyHint))
-		}
 		return b
 	}
 	header := []string{"", "SKILL", "GROUP", "COMMIT", "STATUS", "DETAIL"}
@@ -156,6 +157,17 @@ func (m *ProjectModel) body() *rows {
 		b.item(row, widths)
 	}
 	return b
+}
+
+// catalogEmpty reports whether no row other than the built-in skill's is
+// listed.
+func (m *ProjectModel) catalogEmpty() bool {
+	for _, row := range m.snap.skills {
+		if !row.Builtin {
+			return false
+		}
+	}
+	return true
 }
 
 // fitNames narrows the SKILL and GROUP columns, the wider one first, until
@@ -213,6 +225,9 @@ func (m *ProjectModel) skillCells(nameWidth int, groupWidth int) [][]cell {
 		check := box(row.Enabled)
 		if row.Invalid != "" && !row.Enabled {
 			check = cell{uncheckedBox, colorDim}
+		}
+		if row.Builtin {
+			check = cell{builtinBox, colorDim}
 		}
 		commit := cell{shortSHA(row.Commit), colorMuted}
 		if row.ProjectPin {

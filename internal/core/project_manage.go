@@ -66,7 +66,7 @@ func syncAllProjects(ctx context.Context, g *gitx.Git, home string, m config.Mac
 			if !errors.As(err, &missing) {
 				return err
 			}
-			if _, err := syncProject(ctx, g, wt, home, m, p, force); err != nil {
+			if _, err := syncProject(ctx, g, wt, home, m, p, true, force); err != nil {
 				return err
 			}
 			fmt.Fprintf(out.Out, "synced %s\n", wt.Root)
