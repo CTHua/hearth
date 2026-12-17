@@ -25,10 +25,21 @@ import type { FolderSnapshot, HomeSnapshot, MineSkill, Outcome } from "../lib/ap
 import { COMMAND_GROUPS } from "../lib/command-context";
 import { useApp, useFolder } from "../lib/folder-context";
 import { usageProblem } from "../lib/form-text";
+import { useGroupOpen } from "../lib/group-open";
 import { classify, countHealth, mineHealth, needsLook } from "../lib/health";
 import type { HealthInput } from "../lib/health";
 import { MINE_SECTION } from "../lib/sections";
-import { groupChange, groupInvalidMessage, groupSkills } from "../lib/skill-groups";
+import {
+  groupAllOff,
+  groupAllOn,
+  groupInvalidMessage,
+  groupNeedLook,
+  groupSkills,
+  groupState,
+  groupStatusText,
+  groupToggle,
+} from "../lib/skill-groups";
+import type { GroupWrite } from "../lib/skill-groups";
 import { useAction } from "../lib/use-action";
 
 const BUILTIN_SOURCE = "builtin";
@@ -74,6 +85,7 @@ interface SkillCardsProps {
 }
 
 function SkillCards({ skills, busy, problemsOnly, choose, refuse }: SkillCardsProps) {
+  const groups = useGroupOpen(useFolder().root);
   const visible = (skill: MineSkill) => !problemsOnly || needsLook(classify(skillHealth(skill)));
   const card = (skill: MineSkill, member: boolean) => {
     const builtin = skill.source === BUILTIN_SOURCE;
@@ -112,27 +124,38 @@ function SkillCards({ skills, busy, problemsOnly, choose, refuse }: SkillCardsPr
     }
     const shown = line.members.filter(visible);
     if (shown.length === 0) return [];
-    // The switch and its names come from every member, whatever the filter hides.
-    const on = line.members.filter((member) => member.selected).length;
-    const total = line.members.length;
+    // State, counts and names come from every member, whatever the filter hides.
+    const isOn = (member: MineSkill) => member.selected;
+    const state = groupState(line.members, isOn);
+    const send = (change: GroupWrite | null) => {
+      if (change !== null) choose("skills", (root) => setSkills(root, change.names, change.on), true);
+    };
     const toggle = () => {
-      const change = groupChange(line.members, (member) => member.selected);
+      if (state === "mixed") return;
+      const change = groupToggle(line.members, isOn);
       if (change === null) {
         refuse("skills", groupInvalidMessage(line.group));
         return;
       }
-      choose("skills", (root) => setSkills(root, change.names, change.on), true);
+      send(change);
     };
     return [
       <GroupCard
         key={`group:${line.group}`}
         name={line.group}
-        on={on}
-        total={total}
+        state={state}
+        status={groupStatusText(line.members, isOn)}
+        needLook={groupNeedLook(line.members, (member) => classify(skillHealth(member)))}
+        open={problemsOnly || groups.isOpen(line.group)}
+        forcedOpen={problemsOnly}
+        onOpenChange={(open) => groups.setOpen(line.group, open)}
+        busy={busy}
+        onAllOn={() => send(groupAllOn(line.members, isOn))}
+        onAllOff={() => send(groupAllOff(line.members, isOn))}
         control={
           <Toggle
-            checked={on === total && total > 0}
-            mixed={on > 0 && on < total}
+            checked={state === "on"}
+            mixed={state === "mixed"}
             label={`Use group ${line.group}`}
             disabled={busy}
             onChange={toggle}
