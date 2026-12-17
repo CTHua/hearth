@@ -37,6 +37,8 @@ func (m *Model) reposKey(msg tea.KeyPressMsg, confirm string) tea.Cmd {
 	if !fix && !key.Matches(msg, keys.Remove) {
 		return nil
 	}
+	// The cursor rows are snap.repos in display order; group titles are
+	// not rows.
 	names := make([]string, 0, len(m.snap.repos))
 	for _, row := range m.snap.repos {
 		names = append(names, row.Repo.Name)
@@ -68,7 +70,8 @@ func (m *Model) submitRepo(values []string) (tea.Cmd, error) {
 	if url == "" {
 		return nil, apperr.New(apperr.Usage, msgURLRequired)
 	}
-	params := core.AddRepoParams{URL: url, Name: optional(values[1]), Path: optional(values[2]), Branch: optional(values[3]), Description: optional(values[4])}
+	// Group with Path is left for core to refuse, like any bad path.
+	params := core.AddRepoParams{URL: url, Name: optional(values[1]), Path: optional(values[2]), Branch: optional(values[3]), Description: optional(values[4]), Group: optional(values[5])}
 	add := func(ctx context.Context) ([]string, error) {
 		result, err := m.actions.AddRepo(ctx, params)
 		lines := detectedLines(result.DetectedProtocol)

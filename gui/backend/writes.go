@@ -119,8 +119,18 @@ func (b *Backend) SetAgent(ctx context.Context, path string, name string, on boo
 }
 
 func (b *Backend) SetRepoChoice(ctx context.Context, path string, name string, on bool) Result[FolderSnapshot] {
+	return b.SetRepoChoices(ctx, path, []string{name}, on)
+}
+
+// SetRepoChoices turns several repos on or off with one write. An empty list
+// is refused: without a repos key, core would save today's repo names and
+// a repo the team adds later would stop being chosen.
+func (b *Backend) SetRepoChoices(ctx context.Context, path string, names []string, on bool) Result[FolderSnapshot] {
 	return b.writeHome(ctx, path, func(s *core.Service) error {
-		return selectNames([]string{name}, on, s.EnableRepos, s.DisableRepos)
+		if len(names) == 0 {
+			return apperr.New(apperr.Usage, msgNoRepoNames)
+		}
+		return selectNames(names, on, s.EnableRepos, s.DisableRepos)
 	})
 }
 

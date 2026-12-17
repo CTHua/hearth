@@ -501,6 +501,19 @@ func columnWidths(header []string, sets ...[][]cell) []int {
 	return widths
 }
 
+// tableRows are the rows that have a cell for every column. A row with
+// fewer, such as a repo group's title, runs across the table and must not
+// widen a column.
+func tableRows(rows [][]cell, columns int) [][]cell {
+	full := make([][]cell, 0, len(rows))
+	for _, cells := range rows {
+		if len(cells) == columns {
+			full = append(full, cells)
+		}
+	}
+	return full
+}
+
 // body returns the tab's lines and the index of the cursor line.
 func (m *Model) body() *rows {
 	b := &rows{cursor: m.cursor[m.tab], width: m.width}
@@ -545,7 +558,7 @@ func (m *Model) mineLines(b *rows) {
 	subagentCells := m.subagentCells()
 	// One set of widths keeps the tables' columns aligned; the server
 	// header is the widest.
-	widths := columnWidths(serverHeader, repoCells, skillCells, serverCells, subagentCells)
+	widths := columnWidths(serverHeader, tableRows(repoCells, len(repoHeader)), skillCells, serverCells, subagentCells)
 	personal := m.snap.home.Personal
 	protocol := personal.Protocol
 	if protocol == "" {
@@ -602,10 +615,25 @@ func (m *Model) mineLines(b *rows) {
 
 // mineRepoCells are Mine's repo rows: whether the repo is chosen, and its
 // checkout. A chosen repo that is not cloned is cloned by the next sync; one
-// that is not chosen keeps its checkout.
+// that is not chosen keeps its checkout. A group's title row comes before
+// its members, as a skill group's does.
 func (m *Model) mineRepoCells() [][]cell {
 	var cells [][]cell
-	for _, row := range m.snap.repos {
+	for _, line := range m.repoLines() {
+		if line.skill < 0 {
+			on, total := groupCounts(m.repoMembers(line))
+			title := fmt.Sprintf(groupTitle, line.group, on, total)
+			// Only the box and the title: a folder path is often much longer
+			// than a repo name, so the title runs across the row and stays
+			// out of the column widths (see tableRows).
+			cells = append(cells, []cell{groupBox(on, total), {title, nil}})
+			continue
+		}
+		row := m.snap.repos[line.skill]
+		name := row.Repo.Name
+		if row.Group != "" {
+			name = memberIndent + name
+		}
 		detail := row.Status.Detail
 		switch {
 		case row.Chosen && row.Status.State == checkout.Missing:
@@ -613,7 +641,7 @@ func (m *Model) mineRepoCells() [][]cell {
 		case !row.Chosen && row.Status.State != checkout.Missing:
 			detail = repoKept
 		}
-		cells = append(cells, []cell{box(row.Chosen), {row.Repo.Name, nil}, {row.Repo.Path, colorMuted}, statusCell(row.StatusLabel()), {detail, colorMuted}})
+		cells = append(cells, []cell{box(row.Chosen), {name, nil}, {row.Repo.Path, colorMuted}, statusCell(row.StatusLabel()), {detail, colorMuted}})
 	}
 	return cells
 }
@@ -714,11 +742,31 @@ func (m *Model) reposLines(b *rows) {
 		return
 	}
 	header := []string{"", "NAME", "BRANCH", "STATUS", "DETAIL"}
+	repoLines := m.repoLines()
 	var cells [][]cell
-	for _, row := range m.snap.repos {
-		cells = append(cells, []cell{m.changeCell(core.TableRepos, row.Repo.Name), {row.Repo.Name, nil}, {row.Repo.Branch, colorMuted}, statusCell(row.StatusLabel()), {row.Status.Detail, colorMuted}})
+	for _, line := range repoLines {
+		if line.skill < 0 {
+			cells = append(cells, []cell{{noMark, nil}, {line.group, colorMuted}})
+			continue
+		}
+		repo := m.snap.repos[line.skill]
+		name := repo.Repo.Name
+		if repo.Group != "" {
+			name = memberIndent + name
+		}
+		cells = append(cells, []cell{m.changeCell(core.TableRepos, repo.Repo.Name), {name, nil}, {repo.Repo.Branch, colorMuted}, statusCell(repo.StatusLabel()), {repo.Status.Detail, colorMuted}})
 	}
-	m.teamTable(b, header, cells)
+	widths := columnWidths(header, cells)
+	b.header(header, widths)
+	// A group's title is a plain line the cursor never stops on, so the
+	// rows the cursor reaches are snap.repos in order.
+	for i, line := range repoLines {
+		if line.skill < 0 {
+			b.text(row(cells[i], widths, lookPlain, b.width))
+			continue
+		}
+		b.item(cells[i], widths)
+	}
 }
 
 func (m *Model) skillsLines(b *rows) {

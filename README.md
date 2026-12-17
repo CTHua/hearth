@@ -92,6 +92,8 @@ hearth repo describe api-service "Orders API"
 
 `repo add` takes the name and path from the URL (`products/<name>`) and asks the remote for its default branch when you leave out `--branch`. The optional `description` says what each product is for, so an agent can tell which product a task belongs to; set or change it later with `repo describe`, and `doctor` warns about repos without one. Commit the result and push it to your Git host like any other repo.
 
+To keep related products in one folder, add them with `--group`: `hearth repo add <url> --group case` puts the repo at `products/case/<name>`, and `--group client/case` nests deeper. It is a shortcut for `--path` and cannot be given with it. The group is read from `path`, so `hearth.toml` gets no new field, and a repo directly under `products/` belongs to no group.
+
 ### 2. Clone the products (every teammate)
 
 ```sh
@@ -111,6 +113,8 @@ api-service  products/api-service  develop  ok              Orders API
 Each product is its own Git repo under `products/`. The Home Repo ignores that directory.
 
 You do not have to clone every product. `repos` in `hearth.local.toml` lists the ones you want; without that key every repo in `hearth.toml` counts as chosen. Once the key is there, a repo the team adds later is not chosen until you add it, and `repos = []` chooses none. The Mine tab of the terminal UI turns each repo on and off. `hearth clone` with no names clones only the chosen repos (`hearth clone <name>` clones that repo whether or not it is chosen), and `hearth repo list` shows `not-selected` for a repo that is neither chosen nor cloned. Turning a repo off never deletes its checkout.
+
+`hearth clone --group case` clones every repo under `products/case/`, deeper folders included, whether or not they are chosen; it can be repeated and mixed with names. The terminal UI and the desktop app show the repos of a folder together, and the Mine tab switches a whole group at once. That switch saves the repo names that are in the group at that moment, so a repo the team adds to the folder later is not chosen with it.
 
 ```toml
 schema_version = 3

@@ -69,6 +69,10 @@ func (s *DesktopService) SetRepoChoice(ctx context.Context, path string, name st
 	return s.backend.SetRepoChoice(ctx, path, name, on)
 }
 
+func (s *DesktopService) SetRepoChoices(ctx context.Context, path string, names []string, on bool) backend.Result[backend.FolderSnapshot] {
+	return s.backend.SetRepoChoices(ctx, path, names, on)
+}
+
 func (s *DesktopService) SetSkills(ctx context.Context, path string, names []string, on bool) backend.Result[backend.FolderSnapshot] {
 	return s.backend.SetSkills(ctx, path, names, on)
 }

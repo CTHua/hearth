@@ -103,7 +103,9 @@ func load(ctx context.Context, actions core.Actions) snapshot {
 	snap.servers = servers
 	repos, err := actions.ListRepos(ctx)
 	snap.problems = addProblems(snap.problems, err)
-	snap.repos = repos
+	// Every place that indexes repos reads this one list, in display order:
+	// the members of a group together.
+	snap.repos = core.RepoDisplayOrder(repos)
 	skills, err := actions.ListSkills(ctx)
 	snap.problems = addProblems(snap.problems, err)
 	snap.skills = skills
@@ -338,7 +340,7 @@ func (m *Model) busy() bool {
 func (m *Model) rowCount(t tab) int {
 	switch t {
 	case tabMine:
-		return optionCount + agentRows + len(m.snap.repos) + len(m.skillLines()) + len(m.snap.servers) + len(m.snap.subagents)
+		return optionCount + agentRows + len(m.repoLines()) + len(m.skillLines()) + len(m.snap.servers) + len(m.snap.subagents)
 	case tabRepos:
 		return len(m.snap.repos)
 	case tabSkills:

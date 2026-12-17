@@ -16,18 +16,28 @@ import {
   JOB_FIX_REMOTE,
   setMCP,
   setRepoChoice,
+  setRepoChoices,
   setSkills,
   setSubagent,
   startClone,
   startFixRemote,
 } from "../lib/api";
-import type { FolderSnapshot, HomeSnapshot, MineSkill, Outcome } from "../lib/api";
+import type { FolderSnapshot, HomeSnapshot, MineRepo, MineSkill, Outcome } from "../lib/api";
 import { COMMAND_GROUPS } from "../lib/command-context";
 import { useApp, useFolder } from "../lib/folder-context";
 import { usageProblem } from "../lib/form-text";
 import { useGroupOpen } from "../lib/group-open";
 import { classify, countHealth, mineHealth, needsLook } from "../lib/health";
 import type { HealthInput } from "../lib/health";
+import {
+  groupRepos,
+  repoGroupAllOff,
+  repoGroupAllOn,
+  repoGroupNeedLook,
+  repoGroupState,
+  repoGroupStatusText,
+  repoGroupToggle,
+} from "../lib/repo-groups";
 import { MINE_SECTION } from "../lib/sections";
 import {
   groupAllOff,
@@ -169,6 +179,97 @@ function SkillCards({ skills, busy, problemsOnly, choose, refuse }: SkillCardsPr
   return <CardList empty={emptyLine(skills.length, cards.length, "No skills.")}>{cards}</CardList>;
 }
 
+interface RepoCardsProps {
+  repos: MineRepo[];
+  busy: boolean;
+  problemsOnly: boolean;
+  choose: Choose;
+}
+
+/** Repos in one folder under products/ share a group card, by the skill group rules. */
+function RepoCards({ repos, busy, problemsOnly, choose }: RepoCardsProps) {
+  const root = useFolder().root;
+  const groups = useGroupOpen(root, "repos");
+  const repoHealth = (repo: MineRepo) => classify({ status: repo.status, detail: repo.detail });
+  const visible = (repo: MineRepo) => !problemsOnly || needsLook(repoHealth(repo));
+  const card = (repo: MineRepo, member: boolean) => (
+    <ItemCard
+      key={`repo:${repo.name}`}
+      status={repo.status}
+      health={repoHealth(repo)}
+      name={repo.name}
+      sub={repo.path}
+      detail={repo.detail}
+      member={member}
+      actions={
+        repo.status === STATUS_REMOTE_MISMATCH ? (
+          <JobButton
+            small
+            kind={JOB_FIX_REMOTE}
+            path={root}
+            target={repo.name}
+            start={() => startFixRemote(root, repo.name)}
+            runningLabel="Fixing…"
+            ariaLabel={`Fix remote of ${repo.name}`}
+          >
+            Fix remote
+          </JobButton>
+        ) : undefined
+      }
+      control={
+        <Toggle
+          checked={repo.selected}
+          label={`Use repo ${repo.name}`}
+          disabled={busy}
+          onChange={(next) => choose("repos", (path) => setRepoChoice(path, repo.name, next), true)}
+        />
+      }
+    />
+  );
+  const cards = groupRepos(repos).flatMap((line) => {
+    if (line.kind === "item") {
+      // Members are drawn inside their group's card.
+      if (line.grouped || !visible(line.item)) return [];
+      return [card(line.item, false)];
+    }
+    const shown = line.members.filter(visible);
+    if (shown.length === 0) return [];
+    // State, counts and names come from every member, whatever the filter hides.
+    const state = repoGroupState(line.members);
+    const send = (change: GroupWrite | null) => {
+      if (change !== null) choose("repos", (path) => setRepoChoices(path, change.names, change.on), true);
+    };
+    return [
+      <GroupCard
+        key={`group:${line.group}`}
+        name={line.group}
+        state={state}
+        status={repoGroupStatusText(line.members)}
+        needLook={repoGroupNeedLook(line.members)}
+        open={problemsOnly || groups.isOpen(line.group)}
+        forcedOpen={problemsOnly}
+        onOpenChange={(open) => groups.setOpen(line.group, open)}
+        busy={busy}
+        onAllOn={() => send(repoGroupAllOn(line.members))}
+        onAllOff={() => send(repoGroupAllOff(line.members))}
+        control={
+          <Toggle
+            checked={state === "on"}
+            mixed={state === "mixed"}
+            label={`Use repo group ${line.group}`}
+            disabled={busy}
+            // Repos have no invalid state, so only a mixed group, which is locked, writes nothing.
+            onChange={() => send(repoGroupToggle(line.members))}
+          />
+        }
+      >
+        {shown.map((member) => card(member, true))}
+      </GroupCard>,
+    ];
+  });
+  return <CardList empty={emptyLine(repos.length, cards.length, "No repos in hearth.toml.")}>{cards}</CardList>;
+}
+
 export default function MineTab({ home, problemsOnly, onProblemsOnly }: MineTabProps) {
   const folder = useFolder();
   const app = useApp();
@@ -186,7 +287,6 @@ export default function MineTab({ home, problemsOnly, onProblemsOnly }: MineTabP
   const health = mineHealth(mine);
   const counts = countHealth([...health.repos, ...health.skills, ...health.mcp, ...health.subagents]);
   const keep = (item: HealthInput) => !problemsOnly || needsLook(classify(item));
-  const shownRepos = repos.filter((_, i) => keep(health.repos[i]));
   const shownServers = servers.filter((_, i) => keep(health.mcp[i]));
   const shownSubagents = subagents.filter((_, i) => keep(health.subagents[i]));
   // Like the TUI's c: Clone takes every chosen repo without a checkout at once.
@@ -267,41 +367,7 @@ export default function MineTab({ home, problemsOnly, onProblemsOnly }: MineTabP
         }
       >
         {problemAt("repos")}
-        <CardList empty={emptyLine(repos.length, shownRepos.length, "No repos in hearth.toml.")}>
-          {shownRepos.map((repo) => (
-            <ItemCard
-              key={repo.name}
-              status={repo.status}
-              health={classify({ status: repo.status, detail: repo.detail })}
-              name={repo.name}
-              sub={repo.path}
-              detail={repo.detail}
-              actions={
-                repo.status === STATUS_REMOTE_MISMATCH ? (
-                  <JobButton
-                    small
-                    kind={JOB_FIX_REMOTE}
-                    path={folder.root}
-                    target={repo.name}
-                    start={() => startFixRemote(folder.root, repo.name)}
-                    runningLabel="Fixing…"
-                    ariaLabel={`Fix remote of ${repo.name}`}
-                  >
-                    Fix remote
-                  </JobButton>
-                ) : undefined
-              }
-              control={
-                <Toggle
-                  checked={repo.selected}
-                  label={`Use repo ${repo.name}`}
-                  disabled={busy}
-                  onChange={(next) => choose("repos", (root) => setRepoChoice(root, repo.name, next), true)}
-                />
-              }
-            />
-          ))}
-        </CardList>
+        <RepoCards repos={repos} busy={busy} problemsOnly={problemsOnly} choose={choose} />
       </Section>
 
       <Section id={MINE_SECTION.skills} title="Skills" aside={skills.length}>

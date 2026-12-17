@@ -33,7 +33,7 @@ func readHome(ctx context.Context, actions core.Actions) HomeSnapshot {
 	snap.addProblem(err)
 	mine.Repos = make([]MineRepo, 0, len(repos))
 	snap.Team.Repos = make([]TeamRepo, 0, len(repos))
-	for _, row := range repos {
+	for _, row := range core.RepoDisplayOrder(repos) {
 		detail := row.Status.Detail
 		switch {
 		case row.Chosen && row.Status.State == checkout.Missing:
@@ -43,10 +43,12 @@ func readHome(ctx context.Context, actions core.Actions) HomeSnapshot {
 		}
 		status := row.StatusLabel()
 		mine.Repos = append(mine.Repos, MineRepo{
-			Name: row.Repo.Name, Path: row.Repo.Path, Selected: row.Chosen, Status: status, Detail: detail,
+			Name: row.Repo.Name, Group: row.Group, Path: row.Repo.Path,
+			Selected: row.Chosen, Status: status, Detail: detail,
 		})
 		snap.Team.Repos = append(snap.Team.Repos, TeamRepo{
-			Name: row.Repo.Name, Branch: row.Repo.Branch, Description: row.Repo.Description, Status: status, Detail: row.Status.Detail,
+			Name: row.Repo.Name, Group: row.Group, Branch: row.Repo.Branch,
+			Description: row.Repo.Description, Status: status, Detail: row.Status.Detail,
 		})
 	}
 

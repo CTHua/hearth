@@ -150,6 +150,75 @@ func TestRepoAddExplicitNameAndPathAndFlagOrder(t *testing.T) {
 	}
 }
 
+func TestRepoGroupHelp(t *testing.T) {
+	for _, args := range [][]string{{"help"}, {"repo", "add", "--help"}, {"clone", "--help"}} {
+		r := run(t, args...)
+		r.expect(t, exitOK, "")
+		if !strings.Contains(r.stdout, "--group") {
+			t.Errorf("%v lacks --group:\n%s", args, r.stdout)
+		}
+	}
+}
+
+func TestRepoAddGroup(t *testing.T) {
+	home := newHome(t)
+	run(t, "-C", home, "repo", "add", appHTTPS, "--group", "case", "--branch", "main").expect(t, exitOK, "")
+	run(t, "-C", home, "repo", "add", httpsURL("service"), "--group", "case", "--name", "api", "--branch", "main").expect(t, exitOK, "")
+	run(t, "-C", home, "repo", "add", httpsURL("web"), "--group", "client/case", "--branch", "main").expect(t, exitOK, "")
+	text := read(t, teamFile(home))
+	for _, path := range []string{"products/case/app", "products/case/api", "products/client/case/web"} {
+		if !strings.Contains(text, `path = "`+path+`"`) {
+			t.Errorf("missing %s in team file:\n%s", path, text)
+		}
+	}
+	if strings.Contains(text, "group =") {
+		t.Errorf("group stored in team file:\n%s", text)
+	}
+}
+
+func TestRepoAddRejectsGroupBeforeConnecting(t *testing.T) {
+	home := newHome(t)
+	run(t, "-C", home, "repo", "add", httpsURL("case"), "--branch", "main").expect(t, exitOK, "")
+	before := read(t, teamFile(home))
+	t.Setenv("PATH", t.TempDir())
+	for _, c := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"--group", "team", "--path", "products/app"}, "--group and --path"},
+		{[]string{"--group", "", "--path", "", "--branch", "main"}, "--group and --path"},
+		{[]string{"--group", "case"}, "nested paths"},
+		{[]string{"--group", ""}, "invalid --group"},
+		{[]string{"--group", "a//b"}, "invalid --group"},
+		{[]string{"--group", "/a"}, "invalid --group"},
+		{[]string{"--group", "a/"}, "invalid --group"},
+		{[]string{"--group", "a/../b"}, "invalid --group"},
+		{[]string{"--group", "bad name"}, "invalid --group"},
+	} {
+		r := run(t, append([]string{"-C", home, "repo", "add", appHTTPS}, c.args...)...)
+		r.expect(t, exitBad, "error [usage]")
+		if !strings.Contains(r.stderr, c.want) || read(t, teamFile(home)) != before || exists(localFile(home)) {
+			t.Fatalf("%q: expected %q and no writes, got %s", c.args, c.want, r.stderr)
+		}
+	}
+}
+
+func TestRepoListKeepsColumnsAndFileOrderWithGroups(t *testing.T) {
+	home := newHome(t)
+	for _, path := range []string{"products/case/a", "products/root", "products/case/b"} {
+		run(t, "-C", home, "repo", "add", httpsURL(filepath.Base(path)), "--path", path, "--branch", "main").expect(t, exitOK, "")
+	}
+	r := run(t, "-C", home, "repo", "list")
+	r.expect(t, exitOK, "")
+	want := "NAME  PATH             BRANCH  STATUS   DETAIL  DESCRIPTION\n" +
+		"a     products/case/a  main    missing          \n" +
+		"root  products/root    main    missing          \n" +
+		"b     products/case/b  main    missing          \n"
+	if r.stdout != want {
+		t.Errorf("repo list %q, want %q", r.stdout, want)
+	}
+}
+
 func TestRepoAddAsksRemoteForDefaultBranch(t *testing.T) {
 	home := newHome(t)
 	gittest.Redirect(t, appHTTPS, gittest.BareRemote(t, "trunk"))

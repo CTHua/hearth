@@ -69,6 +69,7 @@ repos = ["web-app"]
 
 - Without a `repos` key, every product in `hearth.toml` is chosen. With the key, only the listed ones are, so a product the team adds later is not chosen until you add it; `repos = []` chooses none. A name that is no longer in `hearth.toml` counts as not chosen.
 - `hearth clone` with no names clones only the chosen products; `hearth clone <name>` clones that product whether or not it is chosen, and leaves the choice as it is.
+- `hearth clone --group <group>` clones every product under `products/<group>/`, deeper folders included, whether or not they are chosen. It can be repeated and mixed with names. A group that matches no product is a usage error, and nothing is cloned.
 - `hearth sync` first clones each chosen product that has no checkout yet, then installs skills and writes the MCP and subagent files; a failed clone does not stop the rest, but the exit code is `1`. Products that are already cloned are left alone.
 - `hearth repo list` shows `not-selected` for a product that is neither chosen nor cloned; `hearth doctor` does not count it as a problem. Turning a product off does not delete its checkout.
 - In the interactive UI, `q` after changing a choice of agents, repos, skills, MCP servers, or subagents runs `hearth sync` once the UI closes; `ctrl+c` closes it without syncing.
@@ -78,12 +79,14 @@ repos = ["web-app"]
 ```sh
 hearth repo add git@git.example.invalid:acme/web-app.git            # name=web-app, path=products/web-app
 hearth repo add https://git.example.invalid/acme/api.git --name api-service --branch develop --description "Orders API"
+hearth repo add git@git.example.invalid:acme/site.git --group case  # path=products/case/site
 hearth repo describe web-app "Customer-facing web app"              # adds or changes the description
 hearth repo describe web-app ""                                     # clears the description
 hearth repo remove web-app                                          # changes only hearth.toml; the checkout stays
 ```
 
 - Without `--name`, the name is the last segment of the URL with `.git` removed; without `--path`, the path is `products/<name>`; without `--branch`, the remote is asked for its default branch. The text of `--description` and `repo describe` has leading and trailing whitespace removed first.
+- `--group <group>` sets the path to `products/<group>/<name>`, so products of one kind share a folder; `--group client/case` nests deeper. Each segment follows the same rule as `name`. It cannot be given together with `--path`. The group is not a field of its own: it is read from `path`, and the interactive UI shows the products of a folder together.
 - When something breaks the rules or conflicts with an existing entry, it exits 2, `hearth.toml` stays unchanged, and the message says which flag to set it with.
 - When you are done, remember to commit `hearth.toml` and open a PR.
 

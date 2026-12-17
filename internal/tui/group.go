@@ -2,7 +2,8 @@ package tui
 
 // skillLine is one row of a skill list that shows groups: the title row of
 // a group, or one skill, which may be a member of the group above it. Mine
-// and the personal project screen share it.
+// and the personal project screen share it, and Mine's repo rows and the
+// team Repos tab use it the same way, with skill indexing the repo list.
 type skillLine struct {
 	// group is set on a title row.
 	group string

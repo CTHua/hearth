@@ -82,6 +82,11 @@ func NameProblem(name string) string {
 	return fieldProblem(FieldName, name)
 }
 
+// RepoGroupProblem checks the raw group so empty segments are rejected.
+func RepoGroupProblem(group string) string {
+	return pathProblem(ProductsDir + pathSeparator + group)
+}
+
 // DescriptionProblem explains why value cannot be a repo description; it is
 // empty when it can. The empty string is allowed and means no description.
 func DescriptionProblem(value string) string {

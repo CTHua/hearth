@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 
 	"github.com/CTHua/hearth/internal/apperr"
 	"github.com/CTHua/hearth/internal/brand"
@@ -36,6 +37,23 @@ type Repo struct {
 	Path        string `toml:"path"`
 	Branch      string `toml:"branch"`
 	Description string `toml:"description,omitempty"`
+}
+
+// Group is the directory between products/ and the checkout, or empty
+// for a checkout directly under products/.
+func (r Repo) Group() string {
+	relative := strings.TrimPrefix(r.Path, ProductsDir+pathSeparator)
+	if i := strings.LastIndex(relative, pathSeparator); i >= 0 {
+		return relative[:i]
+	}
+	return ""
+}
+
+// InGroup includes checkouts in subgroups, comparing whole path segments
+// case-insensitively. The caller validates group with RepoGroupProblem.
+func (r Repo) InGroup(group string) bool {
+	prefix := ProductsDir + pathSeparator + strings.ToLower(group) + pathSeparator
+	return strings.HasPrefix(strings.ToLower(r.Path), prefix)
 }
 
 func (r Repo) field(name string) string {
@@ -115,6 +133,22 @@ func (t Team) Names() []string {
 		names = append(names, repo.Name)
 	}
 	return names
+}
+
+// RepoGroups returns one group per repo in file order, spelling each
+// case-insensitive group as its first member does.
+func (t Team) RepoGroups() []string {
+	groups := make([]string, len(t.Repos))
+	first := make(map[string]string)
+	for i, repo := range t.Repos {
+		group := repo.Group()
+		key := strings.ToLower(group)
+		if _, found := first[key]; !found {
+			first[key] = group
+		}
+		groups[i] = first[key]
+	}
+	return groups
 }
 
 // WithRepo returns t with repo appended. The error is FieldErrors when repo

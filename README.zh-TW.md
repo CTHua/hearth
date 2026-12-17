@@ -92,6 +92,8 @@ hearth repo describe api-service "Orders API"
 
 `repo add` 從 URL 取名稱和路徑（`products/<name>`）；沒給 `--branch` 時問遠端的預設分支。選填的 `description` 寫這個產品做什麼，agent 靠它判斷任務屬於哪個產品；之後用 `repo describe` 補上或修改，`doctor` 會提醒沒寫的 repo。做完照一般 repo 的方式 commit，推到你們的 Git host。
 
+想把相關的產品放在同一個資料夾，加的時候帶 `--group`：`hearth repo add <url> --group case` 會把 repo 放在 `products/case/<name>`，`--group client/case` 可以再深一層。它是 `--path` 的捷徑，兩個不能同時給。組是從 `path` 算出來的，`hearth.toml` 不會多欄位；直接放在 `products/` 底下的 repo 不屬於任何組。
+
 ### 2. clone 產品（每位成員）
 
 ```sh
@@ -111,6 +113,8 @@ api-service  products/api-service  develop  ok              Orders API
 每個產品是 `products/` 底下獨立的 Git repo，Home Repo 忽略這個目錄。
 
 不必 clone 每個產品。`hearth.local.toml` 的 `repos` 列出你要的 repo；沒有這個 key 時，`hearth.toml` 裡的 repo 全部算選取。寫了這個 key 之後，團隊之後新增的 repo 預設不選，要自己加進去；`repos = []` 代表一個都不選。終端介面的 Mine 分頁可以逐一開關 repo。`hearth clone` 不帶名稱時只 clone 選取的 repo（`hearth clone <name>` 不管有沒有選取都會 clone 那個 repo），`hearth repo list` 對沒選取、也還沒 clone 的 repo 顯示 `not-selected`。取消選取不會刪掉已經 clone 的 checkout。
+
+`hearth clone --group case` 會 clone `products/case/` 底下所有 repo，包含更深層的資料夾，不管有沒有選取；可以重複給，也可以和名稱混用。終端介面和桌面 app 會把同一個資料夾的 repo 排在一起，Mine 分頁可以一次開關整組。整組開關存的是當下組裡的 repo 名稱，團隊之後加進同一個資料夾的 repo 不會跟著被選取。
 
 ```toml
 schema_version = 3
