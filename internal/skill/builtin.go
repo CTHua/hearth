@@ -16,6 +16,14 @@ import (
 //go:embed builtin/SKILL.md
 var builtinContent []byte
 
+//go:embed builtin/personal/SKILL.md
+var personalBuiltin string
+
+// PersonalBuiltin returns the skill shared by registered personal projects.
+func PersonalBuiltin() string {
+	return personalBuiltin
+}
+
 const builtinFile = builtinSkillDir + pathSeparator + File
 
 // planBuiltin returns an empty status when sync has nothing to manage.

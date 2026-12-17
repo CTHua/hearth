@@ -1,4 +1,7 @@
 create           .agents/skills/demo
+create           .agents/skills/hearth
 create           .claude/skills/demo
+create           .claude/skills/hearth
+create           /home/skills/_builtin/hearth/SKILL.md
 clone            /home/skills/git.example.invalid/acme/skills@1111111111111111111111111111111111111111
 create           /work/.git/info/exclude

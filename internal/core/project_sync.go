@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/CTHua/hearth/internal/brand"
 	"github.com/CTHua/hearth/internal/checkout"
 	"github.com/CTHua/hearth/internal/config"
 	"github.com/CTHua/hearth/internal/genfile"
@@ -53,7 +54,8 @@ func (s *ProjectService) CheckSync(ctx context.Context, force bool) ([]SyncItem,
 	if err != nil {
 		return nil, err
 	}
-	plan, err := planProject(ctx, s.git, s.wt, filepath.Dir(s.file), m, m.Project(s.wt.Key), force)
+	p, registered := m.LookupProject(s.wt.Key)
+	plan, err := planProject(ctx, s.git, s.wt, filepath.Dir(s.file), m, p, registered, force)
 	if err != nil {
 		return nil, err
 	}
@@ -78,7 +80,7 @@ func agentBlock(root string) (SyncItem, error) {
 }
 
 func planProject(ctx context.Context, g *gitx.Git, wt gitx.Worktree,
-	home string, m config.Machine, p config.Project, force bool,
+	home string, m config.Machine, p config.Project, registered, force bool,
 ) (projectPlan, error) {
 	plan := projectPlan{
 		wt: wt, home: home, agents: m.Agents, force: force,
@@ -92,9 +94,19 @@ func planProject(ctx context.Context, g *gitx.Git, wt gitx.Worktree,
 		plan.blocked = err
 		return plan, nil
 	}
+	names := p.Skills
+	if registered && len(m.Agents) > 0 {
+		names = slices.Concat(names, []string{brand.BuiltinSkill})
+	}
 	for _, agent := range m.Agents {
-		for _, name := range p.Skills {
+		for _, name := range names {
 			rel := filepath.ToSlash(filepath.Join(skill.AgentDir(agent), name))
+			// Known limit: every worktree must plan the same lines, because
+			// they share one exclude file and each sync rewrites the block.
+			// So a path the user keeps under a wanted name, the built-in
+			// skill's included, is excluded too and stays out of git status
+			// until the conflict sync reports is resolved. Sparing it would
+			// need one decision for all worktrees of the repo.
 			if !plan.wanted[rel] {
 				plan.paths = append(plan.paths, "/"+rel)
 				plan.wanted[rel] = true
@@ -112,7 +124,7 @@ func planProject(ctx context.Context, g *gitx.Git, wt gitx.Worktree,
 	if len(m.Agents) > 0 {
 		cat := skill.ExternalCatalog(m.Skills)
 		checkouts := map[string]store.CheckoutPlan{}
-		for _, name := range p.Skills {
+		for _, name := range names {
 			if err := ctx.Err(); err != nil {
 				return plan, err
 			}
@@ -144,6 +156,16 @@ func (plan *projectPlan) managed(_, link, target string) bool {
 func (plan *projectPlan) planSkill(ctx context.Context, g *gitx.Git, cat skill.Catalog, p config.Project,
 	name string, checkouts map[string]store.CheckoutPlan,
 ) (projectSkill, error) {
+	if name == brand.BuiltinSkill {
+		path, status, problem := store.PlanBuiltin(plan.home)
+		plan.items[path] = SyncItem{Path: path, Status: status}
+		step := projectSkill{item: skill.Item{Name: name, Source: skill.Builtin}}
+		if problem != nil {
+			step.problem = fmt.Errorf("%s: %w", name, problem)
+			return step, nil
+		}
+		return step, plan.previewLinks(name, filepath.Dir(path), "")
+	}
 	item, found := cat.Find(name)
 	item.Skill.Commit, _ = effectivePin(item.Skill, p)
 	step := projectSkill{item: item}
@@ -190,9 +212,13 @@ func (plan *projectPlan) planSkill(ctx context.Context, g *gitx.Git, cat skill.C
 			return step, nil
 		}
 	}
-	dest, ok := resolveExisting(decision.Path)
+	return step, plan.previewLinks(name, decision.Path, item.Subdir)
+}
+
+func (plan *projectPlan) previewLinks(name, dir, subdir string) error {
+	dest, ok := resolveExisting(dir)
 	if !ok {
-		return step, fmt.Errorf("cannot resolve checkout %s", decision.Path)
+		return fmt.Errorf("cannot resolve checkout %s", dir)
 	}
 	// A link conflict does not prevent sync from installing the checkout.
 	// The destinations are checked again after installation.
@@ -200,18 +226,18 @@ func (plan *projectPlan) planSkill(ctx context.Context, g *gitx.Git, cat skill.C
 	// checkout that sync will replace. If a member there was swapped for a
 	// symlink out of the store, its links show as conflict here although
 	// sync, linking after the replacement, keeps or creates them.
-	links := plan.links(name, filepath.Join(dest, item.Subdir))
+	links := plan.links(name, filepath.Join(dest, subdir))
 	for _, link := range links.items {
 		plan.items[link.Path] = link
 	}
-	return step, nil
+	return nil
 }
 
 // syncProject reconciles one worktree against the shared project selection.
 func syncProject(ctx context.Context, g *gitx.Git, wt gitx.Worktree,
-	home string, m config.Machine, p config.Project, force bool,
+	home string, m config.Machine, p config.Project, registered, force bool,
 ) (ProjectSyncResult, error) {
-	plan, err := planProject(ctx, g, wt, home, m, p, force)
+	plan, err := planProject(ctx, g, wt, home, m, p, registered, force)
 	if err != nil {
 		return projectFailure(err)
 	}
@@ -244,6 +270,24 @@ func (plan *projectPlan) apply(ctx context.Context, g *gitx.Git) (ProjectSyncRes
 		err error
 	}
 	installs := map[string]installed{}
+	ensure := func(item skill.Item) (string, error) {
+		if item.Source == skill.Builtin {
+			return store.EnsureBuiltin(plan.home)
+		}
+		entry := item.Skill
+		cached, ok := installs[entry.Name]
+		if !ok {
+			cached.dir, cached.err = store.Ensure(ctx, g, plan.home, entry, plan.force)
+			installs[entry.Name] = cached
+		}
+		if cached.err != nil {
+			return "", cached.err
+		}
+		if issue := skill.VerifySubdir(cached.dir, item.Name, item.Subdir, entry.Commit); issue != nil {
+			return "", issue
+		}
+		return filepath.Join(cached.dir, item.Subdir), nil
+	}
 	for _, step := range plan.skills {
 		// A cancelled sync stops before touching another link.
 		if err := ctx.Err(); err != nil {
@@ -256,18 +300,7 @@ func (plan *projectPlan) apply(ctx context.Context, g *gitx.Git) (ProjectSyncRes
 			record(name, step.problem)
 			continue
 		}
-		entry := item.Skill
-		cached, ok := installs[entry.Name]
-		if !ok {
-			cached.dir, cached.err = store.Ensure(ctx, g, plan.home, entry, plan.force)
-			installs[entry.Name] = cached
-		}
-		dest, err := cached.dir, cached.err
-		if err == nil {
-			if issue := skill.VerifySubdir(dest, item.Name, item.Subdir, entry.Commit); issue != nil {
-				err = issue
-			}
-		}
+		dest, err := ensure(item)
 		if err != nil {
 			record(name, fmt.Errorf("%s: %w", name, err))
 			continue
@@ -276,7 +309,7 @@ func (plan *projectPlan) apply(ctx context.Context, g *gitx.Git) (ProjectSyncRes
 			record("", err)
 			return result, errors.Join(failures...)
 		}
-		if err := plan.linkSkill(name, filepath.Join(dest, item.Subdir)); err != nil {
+		if err := plan.linkSkill(name, dest); err != nil {
 			record(name, err)
 		}
 	}

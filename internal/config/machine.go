@@ -158,12 +158,19 @@ func (m Machine) validate() error {
 
 // Project returns the registered selection, or a new empty selection for key.
 func (m Machine) Project(key string) Project {
+	p, _ := m.LookupProject(key)
+	return p
+}
+
+// LookupProject also reports whether the project is registered, even if
+// it has no selected skills or pins.
+func (m Machine) LookupProject(key string) (Project, bool) {
 	for _, p := range m.Projects {
 		if p.Path == key {
-			return p
+			return p, true
 		}
 	}
-	return Project{Path: key}
+	return Project{Path: key}, false
 }
 
 // Save validates the entire catalog before replacing the personal file.

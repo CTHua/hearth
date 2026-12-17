@@ -194,3 +194,18 @@ func TestStorePinDirectoryCase(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestStoreIgnoresBuiltin(t *testing.T) {
+	p := newPersonalCheck(t)
+	machineRun(t, p.work, "sync").expect(t, exitOK, "")
+	machineRun(t, p.work, "project", "remove").expect(t, exitOK, "")
+	file := at(p.home, personalFile)
+	before := read(t, file)
+	for _, args := range [][]string{{"store", "list"}, {"store", "prune", "--dry-run"}, {"store", "prune"}} {
+		got := machineRun(t, p.home, args...)
+		got.expect(t, exitOK, "")
+		if strings.Contains(got.stdout, "_builtin") || read(t, file) != before {
+			t.Fatalf("%v included or changed the built-in skill: %s", args, got.stdout)
+		}
+	}
+}

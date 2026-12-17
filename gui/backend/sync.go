@@ -286,11 +286,13 @@ func (r *SyncResult) addReplacement(dir string, seen map[string]bool) {
 
 func (r *SyncResult) projectItems(synced core.ProjectSyncResult, refresh Result[FolderSnapshot]) {
 	// Core reports only failures. With no general error it visited every
-	// selected skill, including on a partial success.
+	// selected skill, including on a partial success. The built-in skill is
+	// not a selection, so only its failure is reported: linking it alone
+	// must not turn a failed sync into a partial one.
 	if synced.SkillErrors != nil && len(synced.GeneralErrors) == 0 && refresh.Data != nil && refresh.Data.Project != nil {
 		project := refresh.Data.Project
 		for _, row := range project.Skills {
-			if !row.Enabled || synced.SkillErrors[row.Name] != nil {
+			if row.Builtin || !row.Enabled || synced.SkillErrors[row.Name] != nil {
 				continue
 			}
 			if len(project.Agents) == 0 {

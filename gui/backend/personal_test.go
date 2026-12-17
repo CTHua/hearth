@@ -9,6 +9,7 @@ import (
 
 	"github.com/CTHua/hearth/gui/backend"
 	"github.com/CTHua/hearth/internal/brand"
+	"github.com/CTHua/hearth/internal/config"
 	"github.com/CTHua/hearth/internal/core"
 	"github.com/CTHua/hearth/internal/gittest"
 )
@@ -34,17 +35,27 @@ func TestPersonalAndMachineSnapshots(t *testing.T) {
 		}
 		rows, err := f.actions.ListSkills(ctx)
 		check(t, err)
-		if len(rows) != len(p.Skills) || len(rows) != len(groupSkill().Subdirs) {
+		// The catalog's rows, then the built-in skill's.
+		if len(rows) != len(p.Skills) || len(rows) != len(groupSkill().Subdirs)+1 {
 			t.Fatal(p.Skills, rows)
 		}
-		for i, row := range rows {
+		last := len(rows) - 1
+		for i, row := range rows[:last] {
 			want := backend.ProjectSkill{
-				Name: row.Name, Group: row.Group, Enabled: row.Enabled, Commit: row.Commit, ProjectPin: row.ProjectPin,
+				Name: row.Name, Builtin: row.Builtin, Group: row.Group, Enabled: row.Enabled, Commit: row.Commit, ProjectPin: row.ProjectPin,
 				Status: string(row.State), Detail: row.Detail, Invalid: row.Invalid,
 			}
-			if p.Skills[i] != want || want.Commit != pinB || !want.ProjectPin {
+			if p.Skills[i] != want || want.Commit != pinB || !want.ProjectPin || want.Builtin {
 				t.Fatal(p.Skills[i], want)
 			}
+		}
+		row := rows[last]
+		builtin := backend.ProjectSkill{
+			Name: brand.BuiltinSkill, Builtin: true, Enabled: row.Enabled,
+			Status: string(row.State), Detail: row.Detail,
+		}
+		if p.Skills[last] != builtin || !row.Builtin {
+			t.Fatal(p.Skills[last], row)
 		}
 	}
 	ordinary := t.TempDir()
@@ -82,6 +93,20 @@ func TestPersonalAndMachineSnapshots(t *testing.T) {
 				t.Fatal(s.Store[i], want)
 			}
 		}
+	}
+}
+
+func TestEmptyCatalogKeepsHintWithBuiltinRow(t *testing.T) {
+	env := setup(t)
+	f := registered(t, env)
+	m := config.Machine{Version: 1, Agents: []string{config.AgentCodex}, AgentsSet: true, Projects: []config.Project{{Path: f.wt.Key}}}
+	check(t, m.Save(f.file))
+	p := data(t, env.backend.ReadFolder(t.Context(), f.wt.Root)).Project
+	if p == nil || p.EmptyHint != brand.ProjectEmptyHint || len(p.Skills) != 1 {
+		t.Fatal(p)
+	}
+	if got := p.Skills[0]; got.Name != brand.BuiltinSkill || !got.Builtin || !got.Enabled || got.Commit != "" || got.ProjectPin {
+		t.Fatal(got)
 	}
 }
 

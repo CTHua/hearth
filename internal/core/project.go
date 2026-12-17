@@ -103,6 +103,9 @@ func (s *ProjectService) selectSkills(m *config.Machine, names []string, enable 
 	if len(names) == 0 {
 		return nil, apperr.New(apperr.Usage, "%s takes at least one name", op)
 	}
+	if containsFold(names, brand.BuiltinSkill) {
+		return nil, apperr.New(apperr.Usage, "%s is built-in and cannot be toggled", brand.BuiltinSkill)
+	}
 	changed, err := change(names)
 	if err != nil {
 		return nil, machineError(err, s.file)
@@ -164,8 +167,8 @@ func (s *ProjectService) SyncWithForce(ctx context.Context, force bool, out Outp
 }
 
 func (s *ProjectService) sync(ctx context.Context, m config.Machine, force bool, out Output) (ProjectSyncResult, error) {
-	p := m.Project(s.wt.Key)
-	result, err := syncProject(ctx, s.git, s.wt, filepath.Dir(s.file), m, p, force)
+	p, registered := m.LookupProject(s.wt.Key)
+	result, err := syncProject(ctx, s.git, s.wt, filepath.Dir(s.file), m, p, registered, force)
 	if err != nil {
 		if _, writeErr := fmt.Fprintln(out.Err, err); writeErr != nil {
 			result.GeneralErrors = append(result.GeneralErrors, writeErr)

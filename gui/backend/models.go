@@ -117,6 +117,7 @@ type ProjectSnapshot struct {
 
 type ProjectSkill struct {
 	Name       string `json:"name"`
+	Builtin    bool   `json:"builtin"`
 	Group      string `json:"group"`
 	Enabled    bool   `json:"enabled"`
 	Commit     string `json:"commit"`

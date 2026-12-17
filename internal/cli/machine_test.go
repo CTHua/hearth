@@ -8,7 +8,17 @@ import (
 	"testing"
 
 	"github.com/CTHua/hearth/internal/brand"
+	"github.com/CTHua/hearth/internal/config"
 	"github.com/CTHua/hearth/internal/gittest"
+	"github.com/CTHua/hearth/internal/skill"
+)
+
+const (
+	claudeBuiltin = ".claude/skills/" + brand.BuiltinSkill
+	agentsBuiltin = ".agents/skills/" + brand.BuiltinSkill
+	personalDir   = "skills/_builtin/" + brand.BuiltinSkill
+	personalFile  = personalDir + "/" + skill.File
+	builtinBlock  = brand.GitignoreBegin + "\n/" + agentsBuiltin + "\n/" + claudeBuiltin + "\n" + brand.GitignoreEnd + "\n"
 )
 
 func machineRun(t *testing.T, dir string, args ...string) result {
@@ -81,7 +91,7 @@ func TestPersonalWorktrees(t *testing.T) {
 	}
 	machineRun(t, main, "skill", "disable", "demo").expect(t, exitOK, "")
 	machineRun(t, main, "sync").expect(t, exitOK, "")
-	if read(t, exclude) != prefix+"\n" || gittest.Git(t, other, "status", "--porcelain") == "" {
+	if read(t, exclude) != prefix+"\n"+builtinBlock || gittest.Git(t, other, "status", "--porcelain") == "" {
 		t.Fatal("stale worktree link not visible")
 	}
 	machineRun(t, other, "sync").expect(t, exitOK, "")
@@ -416,5 +426,196 @@ func TestPersonalSubmodule(t *testing.T) {
 	machineRun(t, at(repo, "child"), "skill", "enable", "demo").expect(t, exitBad, "submodule")
 	if _, err := os.Stat(at(home, "config.toml")); !os.IsNotExist(err) {
 		t.Fatal(err)
+	}
+}
+
+func expectBuiltinLinks(t *testing.T, home, work string) {
+	t.Helper()
+	want := at(physicalPath(t, home), personalDir)
+	if read(t, at(want, skill.File)) != skill.PersonalBuiltin() {
+		t.Fatal("unexpected built-in content")
+	}
+	for _, link := range []string{claudeBuiltin, agentsBuiltin} {
+		if got, err := os.Readlink(at(work, link)); err != nil || got != want {
+			t.Fatalf("%s points to %q, want %q: %v", link, got, want, err)
+		}
+	}
+}
+
+func TestPersonalBuiltinSelection(t *testing.T) {
+	p := newPersonalCheck(t)
+	run := func(args ...string) result { return machineRun(t, p.work, args...) }
+	file := at(p.home, machineConfig)
+	before := read(t, file)
+	for _, op := range []string{"enable", "disable"} {
+		run("skill", op, brand.BuiltinSkill).expect(t, exitBad, "built-in and cannot be toggled")
+		if read(t, file) != before {
+			t.Fatal("refused toggle changed the config")
+		}
+	}
+	list := run("skill", "list")
+	list.expect(t, exitOK, "")
+	if strings.Contains(list.stdout, brand.BuiltinSkill) {
+		t.Fatal(list.stdout)
+	}
+	run("sync").expect(t, exitOK, "")
+	expectBuiltinLinks(t, p.home, p.work)
+	run("skill", "disable", "demo").expect(t, exitOK, "")
+	got := run("sync")
+	got.expect(t, exitOK, "")
+	if !strings.Contains(got.stdout, "0 skill(s)") {
+		t.Fatal(got.stdout)
+	}
+	for _, link := range []string{agentsDemo, claudeDemo} {
+		expectAbsent(t, at(p.work, link))
+	}
+	expectBuiltinLinks(t, p.home, p.work)
+	exclude := at(p.work, projectExclude)
+	if text := read(t, exclude); !strings.HasSuffix(text, builtinBlock) {
+		t.Fatal(text)
+	}
+}
+
+func TestPersonalBuiltinAgents(t *testing.T) {
+	home, r := managementRemote(t)
+	run := func(args ...string) result { return machineRun(t, r.work, args...) }
+	run("skill", "pin", "demo", r.newer).expect(t, exitOK, "")
+	file := at(home, machineConfig)
+	exclude := at(r.work, projectExclude)
+	before := read(t, exclude)
+	m, err := config.LoadMachine(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	syncAgents := func(agents ...string) {
+		t.Helper()
+		m.Agents = append([]string{}, agents...)
+		if err := m.Save(file); err != nil {
+			t.Fatal(err)
+		}
+		run("sync").expect(t, exitOK, "")
+	}
+	syncAgents()
+	expectAbsent(t, at(home, "skills/_builtin"))
+	syncAgents(config.Agents()...)
+	expectBuiltinLinks(t, home, r.work)
+	syncAgents(config.AgentClaude)
+	expectAbsent(t, at(r.work, agentsBuiltin))
+	if read(t, at(r.work, claudeBuiltin+"/"+skill.File)) != skill.PersonalBuiltin() {
+		t.Fatal("missing Claude skill")
+	}
+	if text := read(t, exclude); text != before+brand.GitignoreBegin+"\n/"+claudeBuiltin+"\n"+brand.GitignoreEnd+"\n" {
+		t.Fatal(text)
+	}
+	syncAgents(config.Agents()...)
+	expectBuiltinLinks(t, home, r.work)
+	syncAgents()
+	for _, link := range []string{claudeBuiltin, agentsBuiltin} {
+		expectAbsent(t, at(r.work, link))
+	}
+	if read(t, exclude) != before || read(t, at(home, personalFile)) != skill.PersonalBuiltin() {
+		t.Fatal("unexpected cleanup with no agents")
+	}
+}
+
+func TestPersonalBuiltinUnregistered(t *testing.T) {
+	work, _ := personalRepo(t)
+	home := at(t.TempDir(), "missing")
+	t.Setenv(brand.HomeEnv, home)
+	exclude := at(work, projectExclude)
+	before := read(t, exclude)
+	machineRun(t, work, "sync").expect(t, exitOK, "")
+	if info, err := os.Stat(home); err != nil || !info.IsDir() {
+		t.Fatal(info, err)
+	}
+	expectAbsent(t, at(home, "skills/_builtin"))
+	expectAbsent(t, at(work, claudeBuiltin))
+	expectAbsent(t, at(work, agentsBuiltin))
+	if read(t, exclude) != before {
+		t.Fatal("changed exclude for an unregistered project")
+	}
+}
+
+func TestPersonalBuiltinLinkConflicts(t *testing.T) {
+	for _, kind := range []string{"file", "directory", "symlink"} {
+		t.Run(kind, func(t *testing.T) {
+			p := newPersonalCheck(t)
+			path := at(p.work, claudeBuiltin)
+			mkdir(t, filepath.Dir(path))
+			switch kind {
+			case "file":
+				write(t, path, "mine")
+			case "directory":
+				mkdir(t, path)
+				write(t, at(path, skill.File), "mine")
+			case "symlink":
+				symlink(t, t.TempDir(), path)
+			}
+			before := checkTree(t, path)
+			for _, args := range [][]string{{"sync"}, {"sync", "--force"}} {
+				machineRun(t, p.work, args...).expect(t, exitFailed, "unmanaged path "+path)
+				assertSameTree(t, before, checkTree(t, path))
+				expectAbsent(t, at(p.work, agentsBuiltin))
+				linkTargets(t, p.work)
+			}
+			removeAll(t, path)
+			machineRun(t, p.work, "sync").expect(t, exitOK, "")
+			expectBuiltinLinks(t, p.home, p.work)
+			if text := read(t, at(p.work, projectExclude)); !strings.Contains(text, "/"+claudeBuiltin+"\n") {
+				t.Fatal(text)
+			}
+		})
+	}
+}
+
+// Every worktree of a repo shares one exclude file, so the block must come out
+// the same whichever worktree synced last, even when one of them keeps its own
+// path under the built-in skill's name.
+func TestPersonalBuiltinConflictSharedExclude(t *testing.T) {
+	var blocks []string
+	for _, order := range []string{"conflict first", "clean first", "all"} {
+		t.Run(order, func(t *testing.T) {
+			p := newPersonalCheck(t)
+			clean := at(t.TempDir(), "linked")
+			gittest.Git(t, p.work, "worktree", "add", "--detach", clean)
+			mine := at(p.work, claudeBuiltin)
+			mkdir(t, filepath.Dir(mine))
+			write(t, mine, "mine")
+			syncConflict := func() {
+				machineRun(t, p.work, "sync").expect(t, exitFailed, "unmanaged path "+mine)
+			}
+			syncClean := func() {
+				machineRun(t, clean, "sync").expect(t, exitOK, "")
+			}
+			syncAll := func() {
+				machineRun(t, p.home, "sync", "--all").expect(t, exitFailed, "unmanaged path "+mine)
+			}
+			steps := map[string][]func(){
+				"conflict first": {syncConflict, syncClean},
+				"clean first":    {syncClean, syncConflict},
+				"all":            {syncAll},
+			}[order]
+			exclude := at(p.work, projectExclude)
+			for _, step := range steps {
+				step()
+				_, block, found := strings.Cut(read(t, exclude), brand.GitignoreBegin)
+				if !found || !strings.Contains(block, "/"+claudeBuiltin+"\n") {
+					t.Fatalf("exclude block misses the built-in skill:\n%s", block)
+				}
+				blocks = append(blocks, block)
+			}
+			expectBuiltinLinks(t, p.home, clean)
+			if status := gittest.Git(t, clean, "status", "--porcelain"); status != "" {
+				t.Fatal(status)
+			}
+			if read(t, mine) != "mine" {
+				t.Fatal("sync changed the user's file")
+			}
+		})
+	}
+	for _, block := range blocks {
+		if block != blocks[0] {
+			t.Fatalf("exclude block depends on the sync order:\n%s\n%s", blocks[0], block)
+		}
 	}
 }

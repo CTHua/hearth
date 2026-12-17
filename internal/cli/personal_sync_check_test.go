@@ -1,6 +1,7 @@
 package cli_test
 
 import (
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -272,16 +273,18 @@ func TestPersonalSyncCheckBlockedPaths(t *testing.T) {
 	}
 	removeAll(t, at(p.work, ".agents"))
 	mkdir(t, p.dest)
+	builtin := "create           " + agentsBuiltin + "\ncreate           " + claudeBuiltin + "\n" +
+		"create           " + at(p.home, personalFile) + "\n"
 	for _, flags := range [][]string{nil, {"--force"}} {
 		got := p.preview(t, p.work, exitFailed, flags...)
-		if got != "conflict         "+p.dest+"\ncreate           "+exclude+"\n" {
+		if got != builtin+"conflict         "+p.dest+"\ncreate           "+exclude+"\n" {
 			t.Fatal(got)
 		}
 	}
 	removeAll(t, p.dest)
 	symlink(t, t.TempDir(), p.dest)
 	got := p.preview(t, p.work, exitFailed, "--force")
-	if got != "symlink-blocked  "+p.dest+"\ncreate           "+exclude+"\n" {
+	if got != builtin+"symlink-blocked  "+p.dest+"\ncreate           "+exclude+"\n" {
 		t.Fatal(got)
 	}
 }
@@ -311,5 +314,64 @@ func TestPersonalSyncCheckInvalidCatalog(t *testing.T) {
 		"--subdir", "x/demo", "--subdir", "x/other", "--commit", p.newer).expect(t, exitOK, "")
 	if got := p.preview(t, p.work, exitFailed); got != "invalid          "+at(p.dest, demoSubdir)+"\n" {
 		t.Fatal(got)
+	}
+}
+
+func TestPersonalBuiltinRepair(t *testing.T) {
+	p := newPersonalCheck(t)
+	machineRun(t, p.work, "sync").expect(t, exitOK, "")
+	file := at(p.home, personalFile)
+	for _, status := range []string{"update", "create"} {
+		if status == "update" {
+			write(t, file, "old build")
+		} else {
+			removeAll(t, file)
+		}
+		first := p.preview(t, p.work, exitFailed)
+		if first != status+"           "+file+"\n" {
+			t.Fatal(first)
+		}
+		p.checkAfterSync(t, p.work, first)
+		expectBuiltinLinks(t, p.home, p.work)
+	}
+}
+
+func TestPersonalBuiltinBlockedPaths(t *testing.T) {
+	for _, rel := range []string{"skills/_builtin", personalDir, personalFile} {
+		for _, status := range []string{"symlink-blocked", "conflict"} {
+			t.Run(rel+"/"+status, func(t *testing.T) {
+				p := newPersonalCheck(t)
+				path := at(p.home, rel)
+				outside := t.TempDir()
+				mkdir(t, filepath.Dir(path))
+				switch {
+				case status == "symlink-blocked":
+					dest := outside
+					if rel == personalFile {
+						dest = at(outside, "mine")
+						write(t, dest, "keep")
+					}
+					symlink(t, dest, path)
+				case rel == personalFile:
+					mkdir(t, path)
+				default:
+					write(t, path, "keep")
+				}
+				before := checkTree(t, outside)
+				blocked := checkTree(t, path)
+				preview := p.preview(t, p.work, exitFailed)
+				if !strings.Contains(preview, fmt.Sprintf("%-*s%s\n", pathColumn, status, at(p.home, personalFile))) {
+					t.Fatal(preview)
+				}
+				for _, args := range [][]string{{"sync"}, {"sync", "--force"}} {
+					machineRun(t, p.work, args...).expect(t, exitFailed, brand.BuiltinSkill)
+					assertSameTree(t, blocked, checkTree(t, path))
+					assertSameTree(t, before, checkTree(t, outside))
+					expectAbsent(t, at(p.work, claudeBuiltin))
+					expectAbsent(t, at(p.work, agentsBuiltin))
+					linkTargets(t, p.work)
+				}
+			})
+		}
 	}
 }
