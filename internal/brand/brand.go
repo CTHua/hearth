@@ -8,8 +8,9 @@ const (
 	HomeEnv = "HEARTH_HOME"
 
 	// Usage for the mode-independent personal management commands.
-	ProjectUsage = "usage: hearth project list | hearth project remove [path]"
-	StoreUsage   = "usage: hearth store list | hearth store prune [--dry-run]"
+	ProjectUsage   = "usage: hearth project list | hearth project remove [path]"
+	StoreUsage     = "usage: hearth store list | hearth store prune [--dry-run]"
+	GUIServerUsage = "usage: hearth gui-server --nonce <hex>"
 
 	// TeamFile is the version-controlled repo list at the home-repo root.
 	TeamFile = "hearth.toml"

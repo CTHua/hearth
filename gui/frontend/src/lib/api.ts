@@ -42,7 +42,7 @@ import type {
   TeamSkill,
   UpgradeChange,
   UpgradeResult,
-} from "../../bindings/github.com/CTHua/hearth/gui/backend";
+} from "../../bindings/github.com/CTHua/hearth/internal/backend";
 
 export type {
   CatalogSkill,

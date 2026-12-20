@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/CTHua/hearth/gui/backend"
+	"github.com/CTHua/hearth/internal/backend"
 	"github.com/CTHua/hearth/internal/config"
 	"github.com/CTHua/hearth/internal/core"
 	"github.com/CTHua/hearth/internal/dirlock"

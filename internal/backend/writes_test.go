@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/CTHua/hearth/gui/backend"
+	"github.com/CTHua/hearth/internal/backend"
 	"github.com/CTHua/hearth/internal/brand"
 	"github.com/CTHua/hearth/internal/config"
 	"github.com/CTHua/hearth/internal/core"

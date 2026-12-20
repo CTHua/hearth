@@ -1,6 +1,7 @@
 package backend_test
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -8,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/CTHua/hearth/gui/backend"
+	"github.com/CTHua/hearth/internal/backend"
 	"github.com/CTHua/hearth/internal/brand"
 	"github.com/CTHua/hearth/internal/config"
 	"github.com/CTHua/hearth/internal/gittest"
@@ -297,5 +298,26 @@ func TestRegisteredNestedRepoLosesGit(t *testing.T) {
 	row := list.Folders[0]
 	if !row.Registered || row.Missing || row.Path != physical || row.Problem == nil || !strings.Contains(row.Problem.Message, physical) {
 		t.Fatal(row)
+	}
+}
+
+func TestHomeFolderPaths(t *testing.T) {
+	b := setup(t).backend
+	home := os.Getenv("HOME")
+	child := directory(t, filepath.Join(home, "x"))
+	check(t, config.WriteTeam(home, config.NewTeam()))
+	check(t, config.WriteTeam(child, config.NewTeam()))
+	for path, want := range map[string]string{"~": home, "~/": home, "~/x": child} {
+		for _, read := range []func(context.Context, string) backend.Result[backend.FolderSnapshot]{b.ReadFolder, b.OpenFolder} {
+			if got := data(t, read(t.Context(), path)).Root; got != physical(t, want) {
+				t.Fatalf("%s opened %q", path, got)
+			}
+		}
+		if got := listed(t, b)[0].Path; got != want {
+			t.Fatalf("remembered %q, want %q", got, want)
+		}
+	}
+	if b.SetProtocol(t.Context(), "~/x", "ssh").Error == nil {
+		t.Fatal("write expanded a home-relative path")
 	}
 }
