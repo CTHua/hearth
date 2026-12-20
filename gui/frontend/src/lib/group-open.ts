@@ -3,6 +3,7 @@
 // never dropped: one short string per group ever opened in this session.
 
 import { useSyncExternalStore } from "react";
+import { activeSession } from "./host-session";
 
 const opened = new Set<string>();
 const listeners = new Set<() => void>();
@@ -13,7 +14,7 @@ let version = 0;
 export type GroupList = "skills" | "repos";
 
 function key(root: string, list: GroupList, group: string): string {
-  return JSON.stringify([root, list, group]);
+  return JSON.stringify([activeSession().target, root, list, group]);
 }
 
 function subscribe(listener: () => void): () => void {

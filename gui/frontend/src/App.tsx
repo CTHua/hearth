@@ -1,16 +1,19 @@
-import { Fragment, useCallback, useEffect, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import AddHostDialog from "./components/AddHostDialog";
 import AppBanner from "./components/AppBanner";
 import ClosePrompt from "./components/ClosePrompt";
 import CommandPalette from "./components/CommandPalette";
-import type { UnsyncedFolder } from "./components/ClosePrompt";
+import type { LeaveAction, UnsyncedFolder } from "./components/ClosePrompt";
 import ContentBody from "./components/ContentBody";
 import type { Content } from "./components/ContentBody";
 import ContentHeader from "./components/ContentHeader";
 import type { HomeTab } from "./components/HomeView";
+import HostBanner from "./components/HostBanner";
 import JobButton from "./components/JobButton";
 import JobResults from "./components/JobResults";
 import OutputPanel from "./components/OutputPanel";
 import PruneControl from "./components/PruneControl";
+import RemoteFolderDialog from "./components/RemoteFolderDialog";
 import SectionIndex from "./components/SectionIndex";
 import SyncControl from "./components/SyncControl";
 import SyncPreviewControl from "./components/SyncPreviewControl";
@@ -18,29 +21,39 @@ import TitleBar from "./components/TitleBar";
 import UpgradeControl from "./components/UpgradeControl";
 import {
   CATEGORY_LOCKED,
+  CATEGORY_STALE,
   ITEM_PROJECT,
+  JOB_DISCONNECTED,
   JOB_SYNC_ALL,
   JOB_SYNC_HOME,
   JOB_SYNC_PROJECT,
   MODE_HOME,
   SYNC_OK,
   closeWindow,
+  deleteHost,
+  hostState,
   jobState,
   listFolders,
+  listHosts,
   onCloseRequested,
+  onHostState,
   onJobDone,
   onJobLine,
   openFolder,
   pickFolder,
   readFolder,
   readMachine,
+  reconnect,
   removeRecent,
   startSyncAll,
+  switchHost,
 } from "./lib/api";
 import type {
   Folder,
   FolderOutcome,
   FolderSnapshot,
+  Host,
+  HostState,
   JobResult,
   MachineSnapshot,
   Outcome,
@@ -54,8 +67,10 @@ import type { Command } from "./lib/commands";
 import { AppContext, FolderContext, MachineContext } from "./lib/folder-context";
 import type { AppActions, FolderActions, MachineActions } from "./lib/folder-context";
 import { baseName } from "./lib/format";
+import { activeSession, onWritingChange, setUnsyncedFor, unsyncedFor, writing as writeInFlight } from "./lib/host-session";
+import { STATUS_DISCONNECTED, hostLabel, hostUnavailable } from "./lib/host-status";
 import { JobContext } from "./lib/job-context";
-import { JobTracker } from "./lib/job-tracker";
+import { trackerFor } from "./lib/job-tracker";
 import { MACHINE_TAB, activateTab, closeTab, loadTabs, openTab, renameTab, sameRoot, saveTabs, tabAt } from "./lib/open-tabs";
 import type { OpenTabs } from "./lib/open-tabs";
 import { isEditableTarget, matchShortcut, shortcutLabel } from "./lib/shortcuts";
@@ -63,6 +78,24 @@ import { isEditableTarget, matchShortcut, shortcutLabel } from "./lib/shortcuts"
 // Dispatched on window in dev mode, where no native window can be closed
 // (server mode in a browser): stands in for app:close-requested.
 const DEV_CLOSE_EVENT = "dev:close-requested";
+
+// The backend starts on This Mac (gui/remote/manager.go); HostState replaces this at mount.
+const LOCAL_HOST: HostState = {
+  target: "",
+  sequence: activeSession().sequence,
+  status: "local",
+  connectingTo: "",
+  home: "",
+  version: "",
+  os: "",
+  arch: "",
+  problem: null,
+};
+
+// A reply for a host or connection the window no longer shows (lib/api.ts settle).
+function isStale(problem: Problem): boolean {
+  return problem.category === CATEGORY_STALE;
+}
 
 /**
  * What the main area shows. tab is the folder tab it is shown under: null
@@ -79,7 +112,23 @@ function tabSelection(key: string): Selection {
 }
 
 export default function App() {
-  const [tabs, setTabsState] = useState<OpenTabs>(() => loadTabs(() => localStorage));
+  // The host the window manages. Tabs, unsynced marks and the output panel
+  // belong to it; hostRef is the same for callbacks that run between renders.
+  const [host, setHost] = useState<HostState>(LOCAL_HOST);
+  const hostRef = useRef<HostState>(LOCAL_HOST);
+  const [hosts, setHosts] = useState<Host[]>([]);
+  // The host list could not be read, or a host could not be removed; shown in the switcher's menu.
+  const [hostProblem, setHostProblem] = useState<Problem | null>(null);
+  // A switch or reconnect call is on its way.
+  const [switching, setSwitching] = useState(false);
+  const switchingRef = useRef(false);
+  // The host a switch waits to go to while the unsynced prompt is open; null when none is.
+  const [leaving, setLeaving] = useState<string | null>(null);
+  const [addingHost, setAddingHost] = useState(false);
+  const [remotePicking, setRemotePicking] = useState(false);
+  // A write is on its way (lib/host-session.ts); switching waits for its reply.
+  const [writingNow, setWritingNow] = useState(writeInFlight);
+  const [tabs, setTabsState] = useState<OpenTabs>(() => loadTabs(() => localStorage, LOCAL_HOST.target));
   const [folders, setFolders] = useState<Folder[]>([]);
   // The folder list could not be read, or a recent row could not be removed; shown in the "+" menu.
   const [menuProblem, setMenuProblem] = useState<Problem | null>(null);
@@ -95,12 +144,18 @@ export default function App() {
   const [historyProblem, setHistoryProblem] = useState<Problem | null>(null);
   // Registered projects that could not be listed; the other rows still show.
   const [listProblems, setListProblems] = useState<Problem[]>([]);
-  // Folder roots with saved choices that no successful sync has applied, and
-  // each one's mode for syncing it before close. Kept for the session only,
-  // like the TUI's. Closing a tab keeps its mark.
-  const [unsynced, setUnsynced] = useState<ReadonlyMap<string, string>>(new Map());
+  // The current host's folder roots with saved choices that no successful
+  // sync has applied, and each one's mode for syncing it before close. Kept
+  // for the session only, like the TUI's, in lib/host-session.ts per host;
+  // this state only re-renders them. Closing a tab keeps its mark.
+  const [unsynced, setUnsynced] = useState<ReadonlyMap<string, string>>(() => unsyncedFor(LOCAL_HOST.target));
   const [closing, setClosing] = useState(false);
-  const [tracker] = useState(() => new JobTracker());
+  // One panel per host and connection; switching back shows the last finished job again.
+  const tracker = useMemo(
+    () => trackerFor({ target: host.target, sequence: host.sequence }),
+    [host.target, host.sequence],
+  );
+  const busy = useSyncExternalStore(tracker.subscribe, tracker.isBusy);
   const [registry] = useState(() => new CommandRegistry());
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [palette] = useState<PaletteControl>(() => ({
@@ -134,11 +189,9 @@ export default function App() {
     if (next === tabsRef.current) return;
     tabsRef.current = next;
     setTabsState(next);
+    // Saved under the host they belong to, which a host change replaces together with them.
+    saveTabs(() => localStorage, next, hostRef.current.target);
   }, []);
-
-  useEffect(() => {
-    saveTabs(() => localStorage, tabs);
-  }, [tabs]);
 
   const refreshFolders = useCallback(async () => {
     const outcome = await listFolders();
@@ -146,7 +199,7 @@ export default function App() {
       setFolders(outcome.data.folders);
       setListProblems(outcome.data.problems);
       setMenuProblem(null);
-    } else {
+    } else if (!isStale(outcome.error)) {
       setMenuProblem(outcome.error);
     }
   }, []);
@@ -214,6 +267,8 @@ export default function App() {
         next = folderContent(await readFolder(target.path));
       }
       if (id !== seq.current) return;
+      // Read on a host the window has left; the host change reads its own view.
+      if (next.kind === "error" && isStale(next.error)) return;
       loadingRef.current = false;
       setLoading(false);
       if (target.kind === "folder") {
@@ -279,6 +334,8 @@ export default function App() {
 
   useEffect(() => {
     const onFocus = () => {
+      // Nothing can be read from a remote that is down or still connecting.
+      if (hostUnavailable(hostRef.current)) return;
       void refreshFolders();
       // A read still running is as fresh as a new one would be.
       if (!loadingRef.current) refresh();
@@ -326,20 +383,27 @@ export default function App() {
   );
 
   const onPick = useCallback(async () => {
+    // A remote host has no native folder dialog: type a path or pick a known one.
+    if (hostRef.current.target !== "") {
+      setPaletteOpen(false);
+      setRemotePicking(true);
+      void refreshFolders();
+      return;
+    }
     const outcome = await pickFolder();
     if (!outcome.ok) {
-      setBannerProblem(outcome.error);
+      if (!isStale(outcome.error)) setBannerProblem(outcome.error);
       return;
     }
     if (outcome.data === "") return; // cancelled
     openPath(outcome.data);
-  }, [openPath]);
+  }, [openPath, refreshFolders]);
 
   const onRemove = useCallback(
     async (path: string) => {
       const outcome = await removeRecent(path);
       if (!outcome.ok) {
-        setMenuProblem(outcome.error);
+        if (!isStale(outcome.error)) setMenuProblem(outcome.error);
         return;
       }
       // A write: the last result's summary and Force… no longer apply.
@@ -357,30 +421,45 @@ export default function App() {
     [refresh],
   );
 
-  // The marks themselves; state only re-renders them. The close request reads
-  // this ref, so a mark added a moment ago counts before React renders it.
-  const marks = useRef<ReadonlyMap<string, string>>(new Map());
-  const setMarks = useCallback((next: ReadonlyMap<string, string>) => {
-    if (next === marks.current) return;
-    marks.current = next;
-    setUnsynced(next);
+  // The marks themselves live in lib/host-session.ts, per host; state only
+  // re-renders the current host's. The close request and a host switch read
+  // them there, so a mark added a moment ago counts before React renders it.
+  // target is the host the write was made on, which may no longer be shown.
+  const setMarks = useCallback((target: string, next: ReadonlyMap<string, string>) => {
+    if (next === unsyncedFor(target)) return;
+    setUnsyncedFor(target, next);
+    if (target === hostRef.current.target) setUnsynced(unsyncedFor(target));
   }, []);
 
   const markUnsynced = useCallback(
-    (root: string, mode: string) => {
-      if (marks.current.get(root) === mode) return;
-      setMarks(new Map(marks.current).set(root, mode));
+    (target: string, root: string, mode: string) => {
+      const current = unsyncedFor(target);
+      if (current.get(root) === mode) return;
+      setMarks(target, new Map(current).set(root, mode));
     },
     [setMarks],
   );
 
-  // Clears the marks of the folders a sync applied.
+  // Clears the marks of the folders a sync of the current host applied.
   const markSynced = useCallback(
     (synced: (root: string) => boolean) => {
-      const next = new Map([...marks.current].filter(([root]) => !synced(root)));
-      setMarks(next.size === marks.current.size ? marks.current : next);
+      const target = hostRef.current.target;
+      const current = unsyncedFor(target);
+      const next = new Map([...current].filter(([root]) => !synced(root)));
+      if (next.size !== current.size) setMarks(target, next);
     },
     [setMarks],
+  );
+
+  // A write whose outcome is unknown marks its folder in lib/host-session.ts
+  // itself; show that once the write settles.
+  useEffect(
+    () =>
+      onWritingChange(() => {
+        setWritingNow(writeInFlight());
+        setUnsynced(unsyncedFor(hostRef.current.target));
+      }),
+    [],
   );
 
   // Choice writes still running: one of them may be about to add a mark.
@@ -437,6 +516,9 @@ export default function App() {
 
   const jobDone = useCallback(
     (result: JobResult) => {
+      // The connection dropped mid-job: nothing can be read until a reconnect,
+      // which reads the view again itself; the marks stay.
+      if (result.status === JOB_DISCONNECTED) return;
       const sync = result.sync;
       // Clone and Fix remote also carry a sync result; they apply no choice.
       if (sync?.status === SYNC_OK && (result.kind === JOB_SYNC_HOME || result.kind === JOB_SYNC_PROJECT)) {
@@ -476,12 +558,16 @@ export default function App() {
     const requested = async () => {
       // A choice saved a moment ago adds its mark only when its call returns.
       await choiceWritesSettled();
-      if (marks.current.size === 0) {
+      // Only the current host's folders: Sync now cannot reach another one.
+      if (unsyncedFor(hostRef.current.target).size === 0) {
         void closeWindow();
         return;
       }
       // The close prompt replaces an open command palette; dialogs never stack.
       setPaletteOpen(false);
+      setLeaving(null);
+      setAddingHost(false);
+      setRemotePicking(false);
       setClosing(true);
     };
     const onRequest = () => void requested();
@@ -492,6 +578,114 @@ export default function App() {
       window.removeEventListener(DEV_CLOSE_EVENT, onRequest);
     };
   }, [choiceWritesSettled]);
+
+  // Every host:state the backend sends and every switch reply comes here.
+  // Another target or connection replaces what the window shows: the old
+  // host's dialogs close, its tabs and marks stay saved for it, and the new
+  // host's tabs, marks and output panel are read and shown.
+  const adoptHost = useCallback(
+    (next: HostState) => {
+      const previous = hostRef.current;
+      hostRef.current = next;
+      setHost(next);
+      const moved = next.target !== previous.target;
+      if (!moved && next.sequence === previous.sequence) return;
+      setPaletteOpen(false);
+      setClosing(false);
+      setLeaving(null);
+      setAddingHost(false);
+      setRemotePicking(false);
+      setBannerProblem(null);
+      setHistoryProblem(null);
+      setMenuProblem(null);
+      setFolders([]);
+      setListProblems([]);
+      if (moved) {
+        const loaded = loadTabs(() => localStorage, next.target);
+        tabsRef.current = loaded;
+        setTabsState(loaded);
+        setUnsynced(unsyncedFor(next.target));
+      }
+      void refreshFolders();
+      select(tabSelection(tabsRef.current.active), "read");
+    },
+    [refreshFolders, select],
+  );
+
+  // Subscribe first, then ask, so no change falls between the two.
+  useEffect(() => {
+    const off = onHostState(adoptHost);
+    void hostState().then((outcome) => {
+      if (outcome.ok) adoptHost(outcome.data);
+    });
+    return off;
+  }, [adoptHost]);
+
+  const refreshHosts = useCallback(async () => {
+    const outcome = await listHosts();
+    if (outcome.ok) {
+      setHosts(outcome.data);
+      setHostProblem(null);
+    } else {
+      setHostProblem(outcome.error);
+    }
+  }, []);
+
+  useEffect(() => {
+    void refreshHosts();
+  }, [refreshHosts]);
+
+  // A failed connect leaves the window on the host it was on, with the reason in the banner.
+  const changeHost = useCallback(
+    async (call: () => Promise<Outcome<HostState>>) => {
+      if (switchingRef.current) return;
+      switchingRef.current = true;
+      setLeaving(null);
+      setBannerProblem(null);
+      setSwitching(true);
+      const outcome = await call();
+      switchingRef.current = false;
+      setSwitching(false);
+      if (outcome.ok) {
+        adoptHost(outcome.data);
+        return;
+      }
+      if (!isStale(outcome.error)) setBannerProblem(outcome.error);
+    },
+    [adoptHost],
+  );
+
+  // Picking the current host again reconnects it when its connection dropped.
+  // Leaving a host with unsynced folders asks first, like closing the window.
+  const requestSwitch = useCallback(
+    async (target: string) => {
+      const current = hostRef.current;
+      if (switchingRef.current || tracker.isBusy() || writeInFlight() || current.connectingTo !== "") return;
+      if (target === current.target) {
+        if (current.status === STATUS_DISCONNECTED) void changeHost(reconnect);
+        return;
+      }
+      // A choice saved a moment ago adds its mark only when its call returns.
+      await choiceWritesSettled();
+      if (unsyncedFor(current.target).size > 0) {
+        setPaletteOpen(false);
+        setLeaving(target);
+        return;
+      }
+      void changeHost(() => switchHost(target));
+    },
+    [changeHost, choiceWritesSettled, tracker],
+  );
+
+  const onDeleteHost = useCallback(async (target: string) => {
+    const outcome = await deleteHost(target);
+    if (outcome.ok) {
+      setHosts(outcome.data);
+      setHostProblem(null);
+    } else {
+      setHostProblem(outcome.error);
+    }
+  }, []);
 
   // The keyboard shortcuts (lib/shortcuts.ts). Each one runs the registered
   // command of the control it stands for, so it does what a click does and
@@ -533,6 +727,10 @@ export default function App() {
   // remounts the views (see key below), and late results of the old ones
   // are dropped here.
   const key = content === null ? "" : contentKey(content);
+  // Two hosts can have the same root, and a reconnect restarts job ids: the
+  // views and dialogs of another host or connection never carry over.
+  const hostKey = `${host.target}#${host.sequence}`;
+  const viewKey = `${hostKey}|${key}`;
   const stillShown = () => gen === generation.current && shownKey.current === key;
   const showHere = (next: Content) => {
     if (stillShown()) show(gen, next);
@@ -561,6 +759,8 @@ export default function App() {
   };
   const root = content?.kind === "folder" ? content.snapshot.root : null;
   const mode = content?.kind === "folder" ? content.snapshot.mode : "";
+  // A write that settles after a host switch still marks the host it was made on.
+  const shownHost = host.target;
   const folderActions: FolderActions | null =
     root === null
       ? null
@@ -570,7 +770,7 @@ export default function App() {
             tracker.expireFresh();
             showHere({ kind: "folder", snapshot });
           },
-          markUnsynced: () => markUnsynced(root, mode),
+          markUnsynced: () => markUnsynced(shownHost, root, mode),
           refreshFolders: () => void refreshFolders(),
         };
   const unsyncedFolders: UnsyncedFolder[] = [...unsynced].map(([folderRoot, folderMode]) => ({
@@ -602,7 +802,7 @@ export default function App() {
     { id: "refresh", title: "Refresh", group: COMMAND_GROUPS.app, write: false, run: refresh },
     ...tabKeys.map((key, i) => ({
       id: `tab:${key}`,
-      title: key === MACHINE_TAB ? "This machine" : baseName(key),
+      title: key === MACHINE_TAB ? (host.target === "" ? "This machine" : host.target) : baseName(key),
       group: COMMAND_GROUPS.tabs,
       keywords: key === MACHINE_TAB ? [] : [key],
       write: false,
@@ -610,6 +810,47 @@ export default function App() {
       run: () => activate(key),
     })),
   ];
+  // The switcher is off while a job runs (busy), a write waits for its reply,
+  // a connect is on its way or the unsynced prompt is open.
+  let switchBlocked: string | null = null;
+  if (busy) switchBlocked = "An action is running. Switch hosts when it finishes.";
+  else if (writingNow) switchBlocked = "A change is being saved.";
+  else if (host.connectingTo !== "") switchBlocked = `Connecting to ${host.connectingTo}…`;
+  else if (switching || leaving !== null) switchBlocked = "Switching hosts…";
+  // Marked as writes, so the palette disables them while a job runs; hidden
+  // while a write or a connect is on its way, which the palette cannot tell.
+  const hostCommandsHidden = switchBlocked !== null && !busy;
+  if (!hostCommandsHidden) {
+    const targets = ["", ...hosts.map((item) => item.target)].filter((target) => target !== host.target);
+    for (const target of targets) {
+      appCommands.push({
+        id: `host:switch:${target}`,
+        title: `Switch to ${hostLabel(target)}`,
+        group: COMMAND_GROUPS.app,
+        keywords: ["host", "ssh"],
+        write: true,
+        run: () => void requestSwitch(target),
+      });
+    }
+    if (host.status === STATUS_DISCONNECTED) {
+      appCommands.push({
+        id: "host:reconnect",
+        title: `Reconnect to ${host.target}`,
+        group: COMMAND_GROUPS.app,
+        keywords: ["host", "ssh"],
+        write: true,
+        run: () => void changeHost(reconnect),
+      });
+    }
+  }
+  appCommands.push({
+    id: "host:add",
+    title: "Add host…",
+    group: COMMAND_GROUPS.app,
+    keywords: ["ssh", "remote"],
+    write: true,
+    run: () => setAddingHost(true),
+  });
   if (activeTab !== null && activeTab !== MACHINE_TAB) {
     const shownTab = activeTab;
     appCommands.splice(1, 0, {
@@ -648,6 +889,24 @@ export default function App() {
           onRemove: (path) => void onRemove(path),
           onPick: () => void onPick(),
         }}
+        host={{
+          state: host,
+          blocked: switchBlocked,
+          onMenuOpen: () => void refreshHosts(),
+          menu: {
+            hosts,
+            problem: hostProblem,
+            onSwitch: (target) => void requestSwitch(target),
+            onDelete: (target) => void onDeleteHost(target),
+            onAdd: () => setAddingHost(true),
+          },
+        }}
+      />
+      <HostBanner
+        state={host}
+        switching={switching || leaving !== null}
+        onReconnect={() => void changeHost(reconnect)}
+        onSwitchLocal={() => void requestSwitch("")}
       />
       {bannerProblem !== null && <AppBanner problem={bannerProblem} onDismiss={() => setBannerProblem(null)} />}
       <div className="app-body min-h-0 flex-1">
@@ -656,13 +915,13 @@ export default function App() {
           <MachineContext.Provider value={machineActions}>
             <FolderContext.Provider value={folderActions}>
               <ContentHeader
-                {...header(selection, content)}
+                {...header(selection, content, host)}
                 loading={loading && content !== null}
                 onRefresh={refresh}
                 actions={
                   content?.kind === "folder" && root !== null ? (
                     // Keyed like the body: another root or mode closes these dialogs too.
-                    <Fragment key={key}>
+                    <Fragment key={viewKey}>
                       {/* A failed upgrade check shows its problem in the body instead. */}
                       {content.snapshot.upgradeProblem === null && (
                         <UpgradeControl
@@ -675,14 +934,14 @@ export default function App() {
                       <SyncControl mode={content.snapshot.mode} />
                     </Fragment>
                   ) : content?.kind === "machine" ? (
-                    <MachineHeaderActions />
+                    <MachineHeaderActions key={hostKey} />
                   ) : undefined
                 }
               />
               {/* Tabs, forms and dialogs act on the root they were opened for;
                   a Refresh that resolves to another root or mode remounts them. */}
               <ContentBody
-                key={key}
+                key={viewKey}
                 content={content}
                 path={selection.kind === "folder" ? selection.path : null}
                 tab={tab}
@@ -699,10 +958,27 @@ export default function App() {
             </FolderContext.Provider>
           </MachineContext.Provider>
         </main>
-        <OutputPanel />
+        <OutputPanel key={hostKey} />
       </div>
-      <JobResults />
+      <JobResults key={hostKey} />
       {closing && <ClosePrompt folders={unsyncedFolders} onCancel={() => setClosing(false)} />}
+      {leaving !== null && (
+        <ClosePrompt
+          folders={unsyncedFolders}
+          onCancel={() => setLeaving(null)}
+          leave={leaveAction(host, leaving, () => void changeHost(() => switchHost(leaving)))}
+        />
+      )}
+      {addingHost && <AddHostDialog hosts={hosts} onSaved={setHosts} onClose={() => setAddingHost(false)} />}
+      {remotePicking && (
+        <RemoteFolderDialog
+          target={host.target}
+          home={host.home}
+          folders={folders}
+          onOpen={openPath}
+          onClose={() => setRemotePicking(false)}
+        />
+      )}
       {paletteOpen && <CommandPalette onClose={palette.close} />}
     </div>
     </PaletteContext.Provider>
@@ -768,8 +1044,31 @@ function contentKey(content: Content): string {
   }
 }
 
-function header(selection: Selection, content: Content | null): { title: string; subtitle?: string; mode?: string } {
+// The unsynced prompt before leaving current for target; Sync now syncs only current's folders.
+function leaveAction(current: HostState, target: string, proceed: () => void): LeaveAction {
+  const down = current.status === STATUS_DISCONNECTED;
+  return {
+    title: `Switch to ${hostLabel(target)} with changes not synced?`,
+    skipLabel: "Switch without syncing",
+    stays: `${hostLabel(current.target)} stays selected`,
+    proceed,
+    syncBlocked: down
+      ? `The connection to ${current.target} is down, so these folders cannot be synced now. Their marks stay with ${current.target}.`
+      : null,
+  };
+}
+
+function header(
+  selection: Selection,
+  content: Content | null,
+  host: HostState,
+): { title: string; subtitle?: string; mode?: string } {
   if (selection.kind === "machine") {
+    if (host.target !== "") {
+      // The remote's own home, as its hello reported it.
+      const where = host.home === "" ? "" : ` · ${host.home}`;
+      return { title: host.target, subtitle: `Personal catalog, registered projects and shared store${where}` };
+    }
     return { title: "This machine", subtitle: "Personal catalog, registered projects and shared store" };
   }
   if (content?.kind === "folder") {

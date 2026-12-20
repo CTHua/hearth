@@ -3,6 +3,8 @@
 // Kept in localStorage so a restart opens the same tabs. A pure module apart
 // from the Storage passed in; tested by compiling it alone and asserting in node.
 
+import { activeSession } from "./host-session";
+
 /** The tab of This machine; folder tabs are keyed by their absolute root. */
 export const MACHINE_TAB = "machine";
 
@@ -15,7 +17,9 @@ export interface OpenTabs {
 
 export const INITIAL_TABS: OpenTabs = { roots: [], active: MACHINE_TAB };
 
-const STORAGE_KEY = "open-tabs";
+function storageKey(target: string): string {
+  return target === "" ? "open-tabs" : `open-tabs:${target}`;
+}
 
 // Roots come from git; only a trailing slash can differ between two reads.
 // The GUI runs on macOS only, where a backslash is part of a file name.
@@ -70,11 +74,11 @@ export function tabAt(tabs: OpenTabs, position: number): string | null {
 }
 
 /** Reads the saved tabs; anything missing or malformed gives only This machine. */
-export function loadTabs(storage: () => Pick<Storage, "getItem">): OpenTabs {
+export function loadTabs(storage: () => Pick<Storage, "getItem">, target = activeSession().target): OpenTabs {
   let raw: string | null;
   try {
     // Reading window.localStorage itself can throw (SecurityError).
-    raw = storage().getItem(STORAGE_KEY);
+    raw = storage().getItem(storageKey(target));
   } catch {
     // Storage disabled: start with This machine, as on a first run.
     return INITIAL_TABS;
@@ -98,9 +102,9 @@ export function loadTabs(storage: () => Pick<Storage, "getItem">): OpenTabs {
 }
 
 /** Saves tabs; a storage that refuses (full, disabled) only loses them for the next start. */
-export function saveTabs(storage: () => Pick<Storage, "setItem">, tabs: OpenTabs): void {
+export function saveTabs(storage: () => Pick<Storage, "setItem">, tabs: OpenTabs, target = activeSession().target): void {
   try {
-    storage().setItem(STORAGE_KEY, JSON.stringify({ roots: tabs.roots, active: tabs.active }));
+    storage().setItem(storageKey(target), JSON.stringify({ roots: tabs.roots, active: tabs.active }));
   } catch {
     // Not saved: the next start opens only This machine; nothing else depends on it.
   }

@@ -22,10 +22,33 @@ interface Failure {
   reason: string;
 }
 
+/** What the prompt guards when it is not the window close, such as a host switch. */
+export interface LeaveAction {
+  title: string;
+  /** The danger button: go on without syncing. */
+  skipLabel: string;
+  /** Ends the sentence "…did not sync, so …" and "Sync stopped, so …". */
+  stays: string;
+  /** Runs instead of closing the window, after Sync now synced every folder or on the skip button. */
+  proceed: () => void;
+  /** Why Sync now cannot run here, such as a host that is disconnected; null when it can. */
+  syncBlocked: string | null;
+}
+
+const CLOSE_WINDOW: LeaveAction = {
+  title: "Close with changes not synced?",
+  skipLabel: "Close without syncing",
+  stays: "the window stays open",
+  proceed: () => void closeWindow(),
+  syncBlocked: null,
+};
+
 export interface ClosePromptProps {
-  /** Every marked folder, not only the one on screen. */
+  /** Every marked folder of the current host, not only the one on screen. */
   folders: UnsyncedFolder[];
   onCancel: () => void;
+  /** Absent for the window close. */
+  leave?: LeaveAction;
 }
 
 function reason(result: JobResult): string {
@@ -68,8 +91,12 @@ async function syncAll(tracker: JobTracker, folders: UnsyncedFolder[], run: Run)
   return failures;
 }
 
-/** Asked when the window is closed with changes not synced: Sync now, close anyway, or stay. */
-export default function ClosePrompt({ folders, onCancel }: ClosePromptProps) {
+/**
+ * Asked when the window is closed with changes not synced: Sync now, close
+ * anyway, or stay. A host switch asks the same through leave.
+ */
+export default function ClosePrompt({ folders, onCancel, leave }: ClosePromptProps) {
+  const action = leave ?? CLOSE_WINDOW;
   const tracker = useJobTracker();
   const busy = useJobBusy();
   const [syncing, setSyncing] = useState(false);
@@ -101,7 +128,7 @@ export default function ClosePrompt({ folders, onCancel }: ClosePromptProps) {
     setSyncing(false);
     setStopping(false);
     if (failed.length === 0 && !stop.current) {
-      void closeWindow();
+      action.proceed();
       return;
     }
     setStopped(stop.current);
@@ -119,7 +146,7 @@ export default function ClosePrompt({ folders, onCancel }: ClosePromptProps) {
 
   return (
     <Modal
-      title="Close with changes not synced?"
+      title={action.title}
       onClose={onCancel}
       dismissible={!syncing}
       wide
@@ -136,10 +163,11 @@ export default function ClosePrompt({ folders, onCancel }: ClosePromptProps) {
             <Button onClick={onCancel} autoFocus>
               Cancel
             </Button>
-            <Button variant="danger" onClick={() => void closeWindow()}>
-              Close without syncing
+            {/* The window close cancels a running job itself; a host switch would be refused. */}
+            <Button variant="danger" onClick={action.proceed} disabled={leave !== undefined && otherJob}>
+              {action.skipLabel}
             </Button>
-            <Button variant="primary" onClick={() => void syncNow()} disabled={otherJob}>
+            <Button variant="primary" onClick={() => void syncNow()} disabled={otherJob || action.syncBlocked !== null}>
               Sync now
             </Button>
           </>
@@ -154,20 +182,24 @@ export default function ClosePrompt({ folders, onCancel }: ClosePromptProps) {
       )}
       <p>Saved choices in these folders are not applied until they are synced:</p>
       <FolderTable folders={folders} failures={failures} />
-      {otherJob && (
+      {action.syncBlocked !== null && <p className="text-sync">{action.syncBlocked}</p>}
+      {otherJob && leave === undefined && (
         <p className="text-sync">
           An action is still running. Closing without syncing cancels it and waits for it to stop; Sync now is
           available once it finishes.
         </p>
       )}
+      {otherJob && leave !== undefined && (
+        <p className="text-sync">An action is still running. Both choices are available once it finishes.</p>
+      )}
       {stopped && (
         <p className="text-sync">
-          Sync stopped, so the window stays open. Folders still listed keep their changes not synced.
+          Sync stopped, so {action.stays}. Folders still listed keep their changes not synced.
         </p>
       )}
       {!stopped && failures.length > 0 && (
         <p className="text-bad">
-          {failures.length === 1 ? "One folder" : `${failures.length} folders`} did not sync, so the window stays open.
+          {failures.length === 1 ? "One folder" : `${failures.length} folders`} did not sync, so {action.stays}.
           The others are synced.
         </p>
       )}
