@@ -255,3 +255,9 @@ func (b *Backend) Shutdown() {
 	j.mu.Unlock()
 	j.wg.Wait()
 }
+
+// WaitJobs lets a disconnected server drain its job without cancelling it.
+// The caller must stop accepting requests and finish all Start calls first.
+func WaitJobs(b *Backend) {
+	b.jobs.wg.Wait()
+}

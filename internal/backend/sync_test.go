@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/CTHua/hearth/gui/backend"
 	"github.com/CTHua/hearth/internal/apperr"
+	"github.com/CTHua/hearth/internal/backend"
 	"github.com/CTHua/hearth/internal/config"
 	"github.com/CTHua/hearth/internal/dirlock"
 	"github.com/CTHua/hearth/internal/gittest"
@@ -93,6 +93,13 @@ func TestHomeForceSummaryIncludesBothPasses(t *testing.T) {
 	b := setup(t).backend
 	root := homeRepo(t)
 	ctx := t.Context()
+	// The expected warnings must not depend on which agents this machine has.
+	bin := t.TempDir()
+	for _, agent := range []string{config.AgentClaude, config.AgentCodex} {
+		write(t, filepath.Join(bin, agent), "#!/bin/sh\n")
+		check(t, os.Chmod(filepath.Join(bin, agent), 0o755))
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	gittest.Redirect(t, repoURL, gittest.BareRemote(t, branch))
 	data(t, b.SetRepoChoice(ctx, root, "tools", false))
 	data(t, b.SetSkills(ctx, root, []string{"first"}, false))

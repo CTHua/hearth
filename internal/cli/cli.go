@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"strings"
 
 	"github.com/CTHua/hearth/internal/apperr"
 	"github.com/CTHua/hearth/internal/brand"
@@ -119,8 +120,9 @@ exit codes: 0 ok
           130 interrupted
 `
 
-// streams bundles what a command writes to.
+// streams bundles command input and output.
 type streams struct {
+	in  io.Reader
 	out io.Writer
 	err io.Writer
 }
@@ -143,7 +145,12 @@ type command func(ctx context.Context, s streams, g globals, args []string) erro
 // terminal reports whether stdin and stdout are both terminals; only then
 // may the terminal UI open.
 func Run(ctx context.Context, args []string, stdout io.Writer, stderr io.Writer, terminal bool) int {
-	s := streams{out: stdout, err: stderr}
+	return RunWithInput(ctx, args, strings.NewReader(""), stdout, stderr, terminal)
+}
+
+// RunWithInput also supplies the input stream for the desktop server.
+func RunWithInput(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.Writer, terminal bool) int {
+	s := streams{in: stdin, out: stdout, err: stderr}
 	err := dispatch(ctx, s, args, terminal)
 	// An interrupt wins over whatever error the killed git child produced.
 	if ctx.Err() != nil {
@@ -152,10 +159,15 @@ func Run(ctx context.Context, args []string, stdout io.Writer, stderr io.Writer,
 	return apperr.Report(stderr, err)
 }
 
-func dispatch(ctx context.Context, s streams, args []string, terminal bool) error {
+func globalFlags(args []string) (string, []string, bool, error) {
 	fs := newFlagSet("")
 	dir := fs.String("C", "", "")
 	help, err := parseGlobal(fs, args)
+	return *dir, fs.Args(), help, err
+}
+
+func dispatch(ctx context.Context, s streams, args []string, terminal bool) error {
+	dir, rest, help, err := globalFlags(args)
 	if err != nil {
 		return err
 	}
@@ -163,8 +175,8 @@ func dispatch(ctx context.Context, s streams, args []string, terminal bool) erro
 		printUsage(s.out)
 		return nil
 	}
-	g := globals{dir: *dir, terminal: terminal}
-	return runCommand(ctx, s, g, fs.Args())
+	g := globals{dir: dir, terminal: terminal}
+	return runCommand(ctx, s, g, rest)
 }
 
 func runCommand(ctx context.Context, s streams, g globals, rest []string) error {
@@ -174,6 +186,7 @@ func runCommand(ctx context.Context, s streams, g globals, rest []string) error 
 	commands := map[string]command{
 		"ui":       runUI,
 		"upgrade":  runUpgrade,
+		guiServer:  runGUIServer,
 		"init":     runInit,
 		"clone":    runClone,
 		"repo":     runRepo,

@@ -193,6 +193,8 @@ tasks:
       - exclude: frontend/**/*
       - frontend/bindings/**/*  # Rerun when switching between dev/production mode causes changes in output
       - "**/*.go"
+      # The bound services and models live in the root module.
+      - ../internal/**/*.go
       - go.mod
       - go.sum
     generates:

@@ -6,7 +6,7 @@ import (
 	"log"
 	"sync/atomic"
 
-	"github.com/CTHua/hearth/gui/backend"
+	"github.com/CTHua/hearth/internal/backend"
 	"github.com/CTHua/hearth/internal/brand"
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"github.com/wailsapp/wails/v3/pkg/events"

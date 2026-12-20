@@ -111,6 +111,10 @@ func New(recentFile string) (*Backend, error) {
 func (b *Backend) ReadFolder(ctx context.Context, path string) Result[FolderSnapshot] {
 	b.mu.Lock()
 	defer b.mu.Unlock()
+	path, err := expandHome(path)
+	if err != nil {
+		return Reply(FolderSnapshot{}, err)
+	}
 	return readFolder(ctx, path, false)
 }
 
@@ -119,6 +123,10 @@ func (b *Backend) OpenFolder(ctx context.Context, path string) Result[FolderSnap
 		return Reply(FolderSnapshot{}, err)
 	}
 	defer b.unlockWrite()
+	path, err := expandHome(path)
+	if err != nil {
+		return Reply(FolderSnapshot{}, err)
+	}
 	result := readFolder(ctx, path, false)
 	if result.Error != nil {
 		return result
@@ -129,6 +137,18 @@ func (b *Backend) OpenFolder(ctx context.Context, path string) Result[FolderSnap
 		result.Data.HistoryProblem = &p
 	}
 	return result
+}
+
+// Expand only user-entered paths. Writes must use the physical root as opened.
+func expandHome(path string) (string, error) {
+	if path != "~" && !strings.HasPrefix(path, "~/") {
+		return path, nil
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(home, path[1:]), nil
 }
 
 func findRoot(path string, exactRoot bool) (string, error) {
