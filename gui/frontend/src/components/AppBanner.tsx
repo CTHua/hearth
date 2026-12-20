@@ -6,7 +6,7 @@ export interface AppBannerProps {
   onDismiss: () => void;
 }
 
-/** A strip under the title bar for a folder that could not be opened or picked. */
+/** A strip under the title bar for a folder that could not be opened or picked, or a host that could not be connected. */
 export default function AppBanner({ problem, onDismiss }: AppBannerProps) {
   return (
     <div role="alert" className="flex shrink-0 items-start gap-2.5 border-b border-bad/25 bg-bad-bg px-6 py-2 text-[13px] text-bad">

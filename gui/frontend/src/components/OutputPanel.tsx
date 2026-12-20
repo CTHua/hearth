@@ -8,6 +8,7 @@ import {
   JOB_CLONE,
   JOB_DETECT,
   JOB_FIX_REMOTE,
+  JOB_DISCONNECTED,
   JOB_INTERRUPTED,
   JOB_PRUNE,
   JOB_SYNC_ALL,
@@ -52,6 +53,8 @@ const STATUS: Record<string, { label: string; tone: ChipTone }> = {
   [SYNC_PARTIAL]: { label: "partial", tone: "bad" },
   [SYNC_FAILED]: { label: "failed", tone: "bad" },
   [JOB_INTERRUPTED]: { label: "cancelled", tone: "off" },
+  // The SSH connection dropped; the remote job runs on and its outcome is unknown.
+  [JOB_DISCONNECTED]: { label: "connection lost", tone: "bad" },
 };
 
 function title(view: JobView): string {

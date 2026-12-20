@@ -1,6 +1,7 @@
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useContext, useRef, useState } from "react";
+import { CATEGORY_STALE } from "./api";
 import type { Outcome, Problem } from "./api";
-import { useApp } from "./folder-context";
+import { FolderContext, useApp } from "./folder-context";
 
 /**
  * How a call ended. "saved": the write went through but the view could not
@@ -22,6 +23,7 @@ export interface Action {
 /** One backend call at a time for a control, with its error kept for display. */
 export function useAction(): Action {
   const app = useApp();
+  const folder = useContext(FolderContext);
   const [pending, setPending] = useState(false);
   const [problem, setProblem] = useState<Problem | null>(null);
   // State updates are async; the ref blocks a second click in the same frame.
@@ -40,14 +42,17 @@ export function useAction(): Action {
         onOk(outcome.data);
         return "ok";
       }
-      if (outcome.saved) {
+      if (outcome.saved === true) {
         app.reportSaved(outcome.error);
         return "saved";
       }
+      if (outcome.saved === "unknown") folder?.markUnsynced();
+      // A reply for a host or connection no longer shown: its view is gone.
+      if (outcome.error.category === CATEGORY_STALE) return "failed";
       setProblem(outcome.error);
       return "failed";
     },
-    [app],
+    [app, folder],
   );
 
   const clear = useCallback(() => setProblem(null), []);
@@ -68,9 +73,11 @@ export function settleWrite<T>(
     onOk(outcome.data);
     return null;
   }
-  if (outcome.saved) {
+  if (outcome.saved === true) {
     reportSaved(outcome.error);
     return null;
   }
+  // A reply for a host or connection no longer shown is never displayed.
+  if (outcome.error.category === CATEGORY_STALE) return null;
   return outcome.error;
 }

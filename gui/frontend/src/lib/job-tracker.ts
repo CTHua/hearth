@@ -1,4 +1,5 @@
 import type { JobLine, JobResult, JobStarted, JobState, Outcome } from "./api";
+import type { Session } from "./host-session";
 
 // The backend keeps the last 5000 lines of a job (gui/backend/jobs.go); the
 // panel keeps the same number.
@@ -78,6 +79,8 @@ type ResultListener = (result: JobResult, request: ResultRequest) => void;
  * only then are the last MAX_LINES kept.
  */
 export class JobTracker {
+  constructor(private readonly previous?: JobView) {}
+
   private view: JobView = IDLE;
   // The kept lines are buf[head..], in seq order. A line past MAX_LINES
   // drops the oldest by moving head; buf is compacted once head reaches
@@ -120,6 +123,7 @@ export class JobTracker {
       this.stale = false;
       this.view = { ...this.view, lines: this.buf.slice(this.head) };
     }
+    if (this.view.jobId === 0 && this.previous) return this.previous;
     return this.view;
   };
 
@@ -376,4 +380,18 @@ export class JobTracker {
     }
     for (const listener of this.listeners) listener();
   }
+}
+
+// Keep one panel per target. A new server starts numbering jobs at 1, so
+// carry over only the finished display, never ids, waiters or force offers.
+const panels = new Map<string, { sequence: number; tracker: JobTracker }>();
+
+export function trackerFor({ target, sequence }: Session): JobTracker {
+  const existing = panels.get(target);
+  if (existing?.sequence === sequence) return existing.tracker;
+  const last = existing?.tracker.getView();
+  const previous = last?.result ? { ...last, fresh: false } : undefined;
+  const tracker = new JobTracker(previous);
+  panels.set(target, { sequence, tracker });
+  return tracker;
 }

@@ -1,8 +1,19 @@
 // The only module that talks to the generated Wails bindings. Components
 // import the DTO types and the calls from here.
 import { Events } from "@wailsio/runtime";
-import { AppCloseRequested, JobDone, JobLine as JobLineEvent } from "../../bindings/events";
+import { AppCloseRequested, HostState as HostStateEvent, JobDone, JobLine as JobLineEvent } from "../../bindings/events";
 import { DesktopService } from "../../bindings/github.com/CTHua/hearth/gui";
+import type { Host, State as HostState } from "../../bindings/github.com/CTHua/hearth/gui/remote";
+import {
+  acceptSession,
+  activeSession,
+  changingHost,
+  duringHostChange,
+  duringWrite,
+  isCurrent,
+  writeStatus,
+} from "./host-session";
+import type { FolderWriteTarget } from "./host-session";
 import type {
   CatalogSkill,
   Folder,
@@ -44,6 +55,7 @@ import type {
   UpgradeResult,
 } from "../../bindings/github.com/CTHua/hearth/internal/backend";
 
+export type { Host, HostState };
 export type {
   CatalogSkill,
   Folder,
@@ -110,10 +122,19 @@ export const ITEM_PROJECT = "project";
 export const CATEGORY_LOCKED = "locked";
 
 /**
- * A call's result. saved on a failure means the write itself went through
- * and only reading the folder again failed: the change must not be resent.
+ * saved === true means only refreshing the view failed. "unknown" means
+ * SSH disconnected before replying. Neither change should be resent.
  */
-export type Outcome<T> = { ok: true; data: T } | { ok: false; error: Problem; saved: boolean };
+export type Outcome<T> =
+  | { ok: true; data: T }
+  | { ok: false; error: Problem; saved: boolean | "unknown" };
+
+export { CATEGORY_UNKNOWN } from "./host-session";
+export const JOB_DISCONNECTED = "disconnected";
+export const CATEGORY_STALE = "stale-session";
+
+const stale: Problem = { category: CATEGORY_STALE, message: "Host changed" };
+const switchingHosts: Problem = { category: CATEGORY_LOCKED, message: "Switching hosts. Try again when it finishes." };
 
 // gui/backend: a write, sync or upgrade against a folder whose root moved
 // since the view was read.
@@ -138,26 +159,40 @@ function bridgeProblem(err: unknown): Problem {
 }
 
 // fallback stands in for a null payload, which Go sends for a nil slice.
-async function settle<T>(call: () => PromiseLike<Result<T | null>>, fallback?: T): Promise<Outcome<T>> {
+async function settle<T>(
+  call: () => PromiseLike<Result<T | null>>,
+  options: { fallback?: T; folder?: FolderWriteTarget; global?: boolean } = {},
+): Promise<Outcome<T>> {
+  const session = activeSession();
+  const expired = () => !options.global && !isCurrent(session);
   try {
     const result = await call();
+    const saved = writeStatus(session, result, options.folder);
+    if (expired()) return { ok: false, error: stale, saved: false };
     if (result.error) {
-      return { ok: false, error: result.error, saved: result.saved };
+      return { ok: false, error: result.error, saved };
     }
-    const data = result.data ?? fallback;
+    const data = result.data ?? options.fallback;
     if (data === null || data === undefined) {
       return { ok: false, error: { category: INTERNAL, message: "empty response" }, saved: false };
     }
     return { ok: true, data };
   } catch (err) {
-    return { ok: false, error: bridgeProblem(err), saved: false };
+    return { ok: false, error: expired() ? stale : bridgeProblem(err), saved: false };
   }
+}
+
+function write<T>(call: () => PromiseLike<Result<T>>, folder?: FolderWriteTarget): Promise<Outcome<T>> {
+  if (changingHost()) return Promise.resolve({ ok: false, error: switchingHosts, saved: false });
+  return duringWrite(() => settle<T>(call, { folder }));
 }
 
 // Like settle, but keeps the upgrade plan the backend sends next to a load error.
 async function settleFolder(call: () => PromiseLike<Result<FolderSnapshot>>): Promise<FolderOutcome> {
+  const session = activeSession();
   try {
     const result = await call();
+    if (!isCurrent(session)) return { ok: false, error: stale, upgradeChanges: [], root: "" };
     if (result.error) {
       return {
         ok: false,
@@ -171,7 +206,7 @@ async function settleFolder(call: () => PromiseLike<Result<FolderSnapshot>>): Pr
     }
     return { ok: true, data: result.data };
   } catch (err) {
-    return { ok: false, error: bridgeProblem(err), upgradeChanges: [], root: "" };
+    return { ok: false, error: isCurrent(session) ? bridgeProblem(err) : stale, upgradeChanges: [], root: "" };
   }
 }
 
@@ -182,7 +217,8 @@ export function pickFolder(): Promise<Outcome<string>> {
 
 /** Reads a folder and records it in the recent list. */
 export function openFolder(path: string): Promise<FolderOutcome> {
-  return settleFolder(() => DesktopService.OpenFolder(path));
+  if (changingHost()) return Promise.resolve({ ok: false, error: switchingHosts, upgradeChanges: [], root: "" });
+  return duringWrite(() => settleFolder(() => DesktopService.OpenFolder(path)));
 }
 
 /** Reads a folder again without touching the recent list. */
@@ -208,7 +244,7 @@ export async function listFolders(): Promise<Outcome<FolderListing>> {
 }
 
 export function removeRecent(path: string): Promise<Outcome<boolean>> {
-  return settle(() => DesktopService.RemoveRecent(path));
+  return write(() => DesktopService.RemoveRecent(path));
 }
 
 // Writes. Each returns the snapshot read again after the write.
@@ -217,96 +253,96 @@ export type FolderWrite = Promise<Outcome<FolderSnapshot>>;
 export type MachineWrite = Promise<Outcome<MachineSnapshot>>;
 
 export function setProtocol(path: string, protocol: string): FolderWrite {
-  return settle(() => DesktopService.SetProtocol(path, protocol));
+  return write(() => DesktopService.SetProtocol(path, protocol), { root: path, mode: MODE_HOME });
 }
 
 export function setAgent(path: string, name: string, on: boolean): FolderWrite {
-  return settle(() => DesktopService.SetAgent(path, name, on));
+  return write(() => DesktopService.SetAgent(path, name, on), { root: path, mode: MODE_HOME });
 }
 
 export function setRepoChoice(path: string, name: string, on: boolean): FolderWrite {
-  return settle(() => DesktopService.SetRepoChoice(path, name, on));
+  return write(() => DesktopService.SetRepoChoice(path, name, on), { root: path, mode: MODE_HOME });
 }
 
 /** A repo group's switch: several choices in one write. Off takes only chosen names, on only names not chosen. */
 export function setRepoChoices(path: string, names: string[], on: boolean): FolderWrite {
-  return settle(() => DesktopService.SetRepoChoices(path, names, on));
+  return write(() => DesktopService.SetRepoChoices(path, names, on), { root: path, mode: MODE_HOME });
 }
 
 /** A whole group is turned on or off by passing every member's name. */
 export function setSkills(path: string, names: string[], on: boolean): FolderWrite {
-  return settle(() => DesktopService.SetSkills(path, names, on));
+  return write(() => DesktopService.SetSkills(path, names, on), { root: path, mode: MODE_HOME });
 }
 
 export function setMCP(path: string, name: string, on: boolean): FolderWrite {
-  return settle(() => DesktopService.SetMCP(path, name, on));
+  return write(() => DesktopService.SetMCP(path, name, on), { root: path, mode: MODE_HOME });
 }
 
 export function setSubagent(path: string, name: string, on: boolean): FolderWrite {
-  return settle(() => DesktopService.SetSubagent(path, name, on));
+  return write(() => DesktopService.SetSubagent(path, name, on), { root: path, mode: MODE_HOME });
 }
 
 export function addRepo(path: string, form: RepoForm): FolderWrite {
-  return settle(() => DesktopService.AddRepo(path, form));
+  return write(() => DesktopService.AddRepo(path, form), { root: path, mode: MODE_HOME });
 }
 
 export function removeRepo(path: string, name: string): FolderWrite {
-  return settle(() => DesktopService.RemoveRepo(path, name));
+  return write(() => DesktopService.RemoveRepo(path, name), { root: path, mode: MODE_HOME });
 }
 
 /** An empty description clears it. */
 export function describeRepo(path: string, name: string, description: string): FolderWrite {
-  return settle(() => DesktopService.DescribeRepo(path, name, description));
+  return write(() => DesktopService.DescribeRepo(path, name, description), { root: path, mode: MODE_HOME });
 }
 
 export function addSkill(path: string, form: SkillForm): FolderWrite {
-  return settle(() => DesktopService.AddSkill(path, form));
+  return write(() => DesktopService.AddSkill(path, form), { root: path, mode: MODE_HOME });
 }
 
 /** "group/member" removes one member of a group. */
 export function removeSkill(path: string, name: string): FolderWrite {
-  return settle(() => DesktopService.RemoveSkill(path, name));
+  return write(() => DesktopService.RemoveSkill(path, name), { root: path, mode: MODE_HOME });
 }
 
 /** A blank commit moves the pin to the remote's HEAD. */
 export function updateSkill(path: string, name: string, commit: string): FolderWrite {
-  return settle(() => DesktopService.UpdateSkill(path, name, commit));
+  return write(() => DesktopService.UpdateSkill(path, name, commit), { root: path, mode: MODE_HOME });
 }
 
 export function addMCP(path: string, form: MCPForm): FolderWrite {
-  return settle(() => DesktopService.AddMCP(path, form));
+  return write(() => DesktopService.AddMCP(path, form), { root: path, mode: MODE_HOME });
 }
 
 export function removeMCP(path: string, name: string): FolderWrite {
-  return settle(() => DesktopService.RemoveMCP(path, name));
+  return write(() => DesktopService.RemoveMCP(path, name), { root: path, mode: MODE_HOME });
 }
 
 export function setProjectSkills(path: string, names: string[], on: boolean): FolderWrite {
-  return settle(() => DesktopService.SetProjectSkills(path, names, on));
+  return write(() => DesktopService.SetProjectSkills(path, names, on), { root: path, mode: MODE_PROJECT });
 }
 
 export function pinProjectSkill(path: string, name: string, commit: string): FolderWrite {
-  return settle(() => DesktopService.PinProjectSkill(path, name, commit));
+  return write(() => DesktopService.PinProjectSkill(path, name, commit), { root: path, mode: MODE_PROJECT });
 }
 
 export function unpinProjectSkill(path: string, name: string): FolderWrite {
-  return settle(() => DesktopService.UnpinProjectSkill(path, name));
+  return write(() => DesktopService.UnpinProjectSkill(path, name), { root: path, mode: MODE_PROJECT });
 }
 
 export function addCatalogSkill(form: SkillForm): MachineWrite {
-  return settle(() => DesktopService.AddCatalogSkill(form));
+  return write(() => DesktopService.AddCatalogSkill(form));
 }
 
 export function updateCatalogSkill(name: string, commit: string): MachineWrite {
-  return settle(() => DesktopService.UpdateCatalogSkill(name, commit));
+  return write(() => DesktopService.UpdateCatalogSkill(name, commit));
 }
 
 export function removeCatalogSkill(name: string): MachineWrite {
-  return settle(() => DesktopService.RemoveCatalogSkill(name));
+  return write(() => DesktopService.RemoveCatalogSkill(name));
 }
 
 export function removeProject(path: string): MachineWrite {
-  return settle(() => DesktopService.RemoveProject(path));
+  return write(() => DesktopService.RemoveProject(path));
 }
 
 // Long-running actions. Each starts a job and returns its id at once; the
@@ -316,15 +352,15 @@ export function removeProject(path: string): MachineWrite {
 export type JobStart = Promise<Outcome<JobStarted>>;
 
 export function startClone(path: string): JobStart {
-  return settle(() => DesktopService.StartClone(path));
+  return write(() => DesktopService.StartClone(path), { root: path, mode: MODE_HOME });
 }
 
 export function startFixRemote(path: string, name: string): JobStart {
-  return settle(() => DesktopService.StartFixRemote(path, name));
+  return write(() => DesktopService.StartFixRemote(path, name), { root: path, mode: MODE_HOME });
 }
 
 export function startDetectProtocol(path: string): JobStart {
-  return settle(() => DesktopService.StartDetectProtocol(path));
+  return write(() => DesktopService.StartDetectProtocol(path), { root: path, mode: MODE_HOME });
 }
 
 /**
@@ -334,12 +370,12 @@ export function startDetectProtocol(path: string): JobStart {
  * otherwise ends with sync.planChanged and the current list.
  */
 export function startSync(mode: string, path: string, confirmed: ForceTarget[]): JobStart {
-  if (mode === MODE_HOME) return settle(() => DesktopService.StartSyncHome(path, confirmed));
-  return settle(() => DesktopService.StartSyncProject(path, confirmed));
+  if (mode === MODE_HOME) return write(() => DesktopService.StartSyncHome(path, confirmed), { root: path, mode: MODE_HOME });
+  return write(() => DesktopService.StartSyncProject(path, confirmed), { root: path, mode: MODE_PROJECT });
 }
 
 export function startSyncAll(confirmed: ForceTarget[]): JobStart {
-  return settle(() => DesktopService.StartSyncAll(confirmed));
+  return write(() => DesktopService.StartSyncAll(confirmed));
 }
 
 /** Runs a sync job of kind (JOB_SYNC_HOME, JOB_SYNC_PROJECT or JOB_SYNC_ALL) again. */
@@ -361,28 +397,20 @@ export function previewSync(mode: string, path: string): Promise<Outcome<SyncPre
 
 /** expected is the list the user confirmed; a different list comes back as plan with planChanged. */
 export function startPrune(expected: PruneCandidate[]): JobStart {
-  return settle(() => DesktopService.StartPrune(expected));
+  return write(() => DesktopService.StartPrune(expected));
 }
 
 /** The current or last job, with its retained lines. */
-export async function jobState(): Promise<Outcome<JobState>> {
-  try {
-    return { ok: true, data: await DesktopService.JobState() };
-  } catch (err) {
-    return { ok: false, error: bridgeProblem(err), saved: false };
-  }
+export function jobState(): Promise<Outcome<JobState>> {
+  return settle(() => DesktopService.JobState());
 }
 
 /**
  * data is false when that job is no longer running (it ended, or another job
  * is current). A failed bridge call is an error; the job then runs on.
  */
-export async function cancelJob(id: number): Promise<Outcome<boolean>> {
-  try {
-    return { ok: true, data: await DesktopService.CancelJob(id) };
-  } catch (err) {
-    return { ok: false, error: bridgeProblem(err), saved: false };
-  }
+export function cancelJob(id: number): Promise<Outcome<boolean>> {
+  return settle(() => DesktopService.CancelJob(id));
 }
 
 /** Quits the app; the backend cancels a running job and waits for it first. */
@@ -392,11 +420,17 @@ export function closeWindow(): Promise<void> {
 
 /** Each returns the function that unsubscribes. */
 export function onJobLine(handle: (line: JobLine) => void): () => void {
-  return Events.On(JobLineEvent, (event) => handle(event.data));
+  const session = activeSession();
+  return Events.On(JobLineEvent, ({ data }) => {
+    if (isCurrent(session) && data.host === session.target && data.sequence === session.sequence) handle(data);
+  });
 }
 
 export function onJobDone(handle: (result: JobResult) => void): () => void {
-  return Events.On(JobDone, (event) => handle(event.data));
+  const session = activeSession();
+  return Events.On(JobDone, ({ data }) => {
+    if (isCurrent(session) && data.host === session.target && data.sequence === session.sequence) handle(data);
+  });
 }
 
 /** The window's close button; the backend already kept the window open. */
@@ -406,5 +440,48 @@ export function onCloseRequested(handle: () => void): () => void {
 
 /** expected is the list the user confirmed; a different plan comes back with planChanged and writes nothing. */
 export function upgrade(path: string, expected: UpgradeChange[]): Promise<Outcome<UpgradeResult>> {
-  return settle(() => DesktopService.Upgrade(path, expected));
+  return write(() => DesktopService.Upgrade(path, expected), { root: path, mode: MODE_HOME });
+}
+
+// These calls manage the host itself and can change the active sequence
+// before their reply arrives.
+export function listHosts(): Promise<Outcome<Host[]>> {
+  return settle<Host[]>(() => DesktopService.ListHosts(), { fallback: [], global: true });
+}
+
+export function saveHost(host: Host): Promise<Outcome<Host[]>> {
+  return settle<Host[]>(() => DesktopService.SaveHost(host), { fallback: [], global: true });
+}
+
+export function deleteHost(target: string): Promise<Outcome<Host[]>> {
+  return settle<Host[]>(() => DesktopService.DeleteHost(target), { fallback: [], global: true });
+}
+
+export function suggestHosts(): Promise<Outcome<string[]>> {
+  return settle<string[]>(() => DesktopService.SuggestHosts(), { fallback: [], global: true });
+}
+
+async function stateCall(call: () => PromiseLike<Result<HostState>>): Promise<Outcome<HostState>> {
+  const outcome = await settle<HostState>(call, { global: true });
+  if (outcome.ok && !acceptSession(outcome.data)) return { ok: false, error: stale, saved: false };
+  return outcome;
+}
+
+export function hostState(): Promise<Outcome<HostState>> {
+  return stateCall(() => DesktopService.HostState());
+}
+
+/** An empty target selects This Mac. */
+export function switchHost(target: string): Promise<Outcome<HostState>> {
+  return duringHostChange(() => stateCall(() => DesktopService.SwitchHost(target)));
+}
+
+export function reconnect(): Promise<Outcome<HostState>> {
+  return duringHostChange(() => stateCall(() => DesktopService.Reconnect()));
+}
+
+export function onHostState(handle: (state: HostState) => void): () => void {
+  return Events.On(HostStateEvent, ({ data }) => {
+    if (acceptSession(data)) handle(data);
+  });
 }
