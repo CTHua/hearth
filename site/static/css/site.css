@@ -196,8 +196,33 @@ pre { margin: 0; }
 .gh:hover { text-decoration-color: var(--ink); }
 .gh svg { width: 18px; height: 18px; flex: none; }
 
-/* desktop app screenshot */
-.hero-figure { grid-column: 1 / -1; margin: 0; min-width: 0; align-self: center; }
+/* screenshot carousel */
+.hero-figure { --shade: 24px; --bar-gap: 12px; --bar-h: 40px; position: relative; grid-column: 1 / -1; min-width: 0; align-self: center; }
+@media (min-width: 640px) { .hero-figure { --shade: 36px; } }
+/* The scroller clips at its edge. Each slide is padded so the picture's shadow
+   fits, and the negative margin puts the picture back in its column. */
+.slides { display: flex; margin: -4px calc(-1 * var(--shade)) 0; overflow: auto hidden; overscroll-behavior-x: contain; scroll-snap-type: x mandatory; }
+.slides:focus-visible { outline-offset: -2px; }
+@media (prefers-reduced-motion: no-preference) { .slides { scroll-behavior: smooth; } }
+.slide { flex: 0 0 100%; min-width: 0; padding: 4px var(--shade) 0; overflow: clip; scroll-snap-align: start; }
+.slide figure { margin: 0; }
+/* Keep the slide padding off the install command beside it. */
+.hero-text { position: relative; z-index: 1; }
+/* The controls come before the slides in the markup and show below the picture.
+   The top margin is the height of .shot: a 1920 by 1170 picture and its border. */
+.slide-bar { position: absolute; z-index: 1; top: 0; left: 0; margin-top: calc((100% - 2px) * 1170 / 1920 + 2px + var(--bar-gap)); height: var(--bar-h); display: flex; align-items: center; gap: 4px; }
+.slide-bar[hidden] { display: none; }
+/* Reserved before site.js runs, so the page does not shift when the controls appear.
+   A browser without the scripting query reserves it once the controls show. */
+@media (scripting: enabled) { .slide figcaption { padding-top: calc(var(--bar-gap) + var(--bar-h)); } .slides { scrollbar-width: none; } }
+.slide-bar:not([hidden]) ~ .slides figcaption { padding-top: calc(var(--bar-gap) + var(--bar-h)); }
+.rotate, .slide-tab { height: 100%; border: 0; background: none; color: var(--muted); font: 500 14px/1 var(--font-body); white-space: nowrap; cursor: pointer; touch-action: manipulation; transition: color 150ms ease; }
+.rotate { display: grid; place-items: center; width: 40px; padding: 0; margin-left: -12px; }
+.rotate svg { width: 18px; height: 18px; }
+.rotate:not([data-on]) .when-on, .rotate[data-on] .when-off { display: none; }
+.slide-tab { padding: 0 12px; }
+.slide-tab[aria-current="true"] { color: var(--ink); text-decoration: underline 2px var(--accent); text-underline-offset: 8px; }
+.rotate:hover, .slide-tab:hover { color: var(--ink); }
 .shot {
   position: relative; border-radius: 10px; overflow: hidden; line-height: 0;
   background: var(--shot-bg); border: 1px solid var(--shot-line); box-shadow: var(--shot-shadow);
@@ -220,17 +245,21 @@ pre { margin: 0; }
 .m1 { left: 44%; top: 21.8%; }
 .m2 { left: 60.5%; top: 66.8%; }
 .m3 { left: 86.5%; top: 9.6%; }
-.hero-figure:has(.n1:hover) .m1, .hero-figure:has(.n2:hover) .m2, .hero-figure:has(.n3:hover) .m3 { transform: translate(-50%, -50%) scale(1.3); }
+.slide-tui .m1 { left: 43%; top: 9.8%; }
+.slide-tui .m2 { left: 23.6%; top: 56.2%; }
+/* On the row of keys, but never past the lower edge of a small picture. */
+.slide-tui .m3 { left: 34.4%; top: min(96.6%, 100% - 15px); }
+.slide:has(.n1:hover) .m1, .slide:has(.n2:hover) .m2, .slide:has(.n3:hover) .m3 { transform: translate(-50%, -50%) scale(1.3); }
 .notes {
   list-style: none; margin: 20px 0 0; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px 24px;
   font-size: 14px; line-height: 1.5; color: var(--muted);
 }
 .notes li { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 10px; align-items: start; }
-.notes code { font-size: 0.93em; }
-.gui-status { margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--line); font-size: 14px; line-height: 1.5; color: var(--muted); }
+.notes :is(code, kbd) { font-size: 0.93em; }
+.shot-status { margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--line); font-size: 14px; line-height: 1.5; color: var(--muted); }
 /* Three columns need about 640px. Between 1024 and 1199 the hero has two columns and the picture is narrower. */
 @media (min-width: 640px) and (max-width: 1023px), (min-width: 1200px) { .notes { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
-@media (max-width: 700px) { .mk { width: 16px; height: 16px; font-size: 10px; box-shadow: 0 0 0 2px var(--raised); } }
+@media (max-width: 700px) { .mk { width: 16px; height: 16px; font-size: 10px; box-shadow: 0 0 0 2px var(--raised); } .slide-tui .m2 { left: 22.9%; } .slide-tui .m3 { top: calc(100% - 10px); } }
 
 .facts { list-style: none; margin: 40px 0 0; padding: 20px 0 0; border-top: 1px solid var(--line); display: flex; flex-wrap: wrap; gap: 8px 40px; font-size: 15px; color: var(--muted); }
 
