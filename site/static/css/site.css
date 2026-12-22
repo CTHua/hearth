@@ -202,7 +202,9 @@ pre { margin: 0; }
 /* The scroller clips at its edge. Each slide is padded so the picture's shadow
    fits, and the negative margin puts the picture back in its column. */
 .slides { display: flex; margin: -4px calc(-1 * var(--shade)) 0; overflow: auto hidden; overscroll-behavior-x: contain; scroll-snap-type: x mandatory; }
-.slides:focus-visible { outline-offset: -2px; }
+/* The scroller is wider than its column, so the ring goes on the picture. */
+.slides:focus-visible { outline: none; }
+.slides:focus-visible .shot { outline: 2px solid var(--accent); outline-offset: 3px; }
 @media (prefers-reduced-motion: no-preference) { .slides { scroll-behavior: smooth; } }
 .slide { flex: 0 0 100%; min-width: 0; padding: 4px var(--shade) 0; overflow: clip; scroll-snap-align: start; }
 .slide figure { margin: 0; }
