@@ -1,0 +1,82 @@
+name: site
+
+on:
+  pull_request:
+    paths:
+      - "site/**"
+      - .github/workflows/site.yml
+  push:
+    branches: ["**"]
+    paths:
+      - "site/**"
+      - .github/workflows/site.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: read
+    outputs:
+      deploy: ${{ steps.target.outputs.deploy }}
+    steps:
+      - name: select deployment target
+        id: target
+        env:
+          SITE_AUTO_DEPLOY: ${{ vars.SITE_AUTO_DEPLOY }}
+        run: |
+          deploy=false
+          if [ "$GITHUB_REF" = refs/heads/main ]; then
+            case "$GITHUB_EVENT_NAME:$SITE_AUTO_DEPLOY" in
+              workflow_dispatch:* | push:true) deploy=true ;;
+            esac
+          fi
+          echo "deploy=$deploy" >>"$GITHUB_OUTPUT"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - name: build without deployment settings
+        if: steps.target.outputs.deploy != 'true'
+        run: go run ./site/cmd/build -out dist/site
+      - uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
+        if: steps.target.outputs.deploy == 'true'
+        id: pages
+      - name: build for GitHub Pages
+        if: steps.target.outputs.deploy == 'true'
+        env:
+          BASE_URL: ${{ steps.pages.outputs.base_url }}
+          CF_BEACON_TOKEN: ${{ vars.CF_BEACON_TOKEN }}
+        run: |
+          if [ -z "$CF_BEACON_TOKEN" ]; then
+            echo "::warning::CF_BEACON_TOKEN is unset. Deploying without analytics."
+          fi
+          go run ./site/cmd/build -out dist/site -base-url "$BASE_URL" -beacon-token "$CF_BEACON_TOKEN"
+      - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+        if: steps.target.outputs.deploy == 'true'
+        with:
+          path: dist/site
+
+  deploy:
+    needs: build
+    if: needs.build.outputs.deploy == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    # One deployment at a time. A running one is never cancelled.
+    concurrency:
+      group: pages
+      cancel-in-progress: false
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
+        id: deployment
