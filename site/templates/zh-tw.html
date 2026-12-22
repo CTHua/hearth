@@ -1,0 +1,91 @@
+{{define "title"}}hearth：一個走 review 的 Home Repo，給 Claude Code 和 Codex 用{{end}}
+{{define "meta-description"}}hearth 幫團隊建立並維護 Home Repo：共用的規則、skill、MCP server 和 subagent，寫成 Claude Code 和 Codex 讀的設定。{{end}}
+{{define "skip"}}跳到主要內容{{end}}
+{{define "home-label"}}hearth，回到頁首{{end}}
+{{define "nav-label"}}主選單{{end}}
+{{define "nav-how"}}運作方式{{end}}
+{{define "nav-start"}}快速開始{{end}}
+{{define "docs"}}<a href="https://github.com/CTHua/hearth/blob/main/README.zh-TW.md">文件</a>{{end}}
+{{define "other"}}English{{end}}
+{{define "other-lang"}}en{{end}}
+{{define "theme-light"}}淺色{{end}}
+{{define "theme-light-hint"}}主題，切換成深色{{end}}
+{{define "theme-dark"}}深色{{end}}
+{{define "theme-dark-hint"}}主題，切換成淺色{{end}}
+{{define "copy"}}複製{{end}}
+{{define "copied"}}已複製{{end}}
+{{define "copy-failed"}}請手動複製{{end}}
+{{define "copied-status"}}已複製到剪貼簿{{end}}
+{{define "copy-failed-status"}}複製失敗，請選取文字後自行複製{{end}}
+
+{{define "heading"}}團隊的 agent 設定，放在一個 repo{{end}}
+{{define "lede"}}像程式碼一樣走 review，再寫成各個 agent 的設定。{{end}}
+{{define "lede-note"}}目前支援 Claude Code 和 Codex。{{end}}
+{{define "install-label"}}在 macOS 或 Linux 安裝{{end}}
+{{define "install-note"}}驗過 SHA-256 後裝到 <code>~/.local/bin</code>，不用 sudo，也不改 shell 設定檔。{{end}}
+{{define "gh-link"}}GitHub 上的 CTHua/hearth{{end}}
+{{define "screenshot"}}hearth 桌面版同步一次之後的畫面：acme-home 這個 Home Repo 的 Mine 分頁顯示 0 of 15 items need a look，列出分在 storefront 和 platform 底下的 repo，右邊是 sync 的輸出。{{end}}
+{{define "note-1"}}Team 分頁改的是 <code>hearth.toml</code>，這個改動要走 pull request。{{end}}
+{{define "note-2"}}你的開關存在 <code>hearth.local.toml</code>，Git 會忽略它。{{end}}
+{{define "note-3"}}按一次 Sync，就替你選的每個 agent 寫好檔案。{{end}}
+{{define "gui-status"}}桌面版還在開發中，目前要從原始碼建置。安裝指令裝的是 CLI 和終端介面。{{end}}
+{{define "fact-go"}}用 Go 寫，單一執行檔{{end}}
+{{define "platforms"}}macOS 和 Linux，amd64 和 arm64{{end}}
+{{define "license"}}MIT 授權{{end}}
+
+{{define "problem-title"}}每個工程師都在<wbr>維護自己的設定{{end}}
+{{define "problem-big"}}每個人各自設定 Claude Code 和 Codex，團隊的規則、skill、MCP server 和 subagent 就沒有一份經過 review 的共同來源。{{end}}
+{{define "problem-intro"}}hearth 讓這些設定有個家：一個 Git repo，團隊透過 pull request 修改。個人選擇不進 Git。{{end}}
+{{define "holds-label"}}Home Repo 裡放什麼{{end}}
+{{define "holds-1"}}工程師和 agent 共用的規則、記憶和 workflows{{end}}
+{{define "holds-2"}}團隊負責的產品 repo 清單{{end}}
+{{define "holds-3"}}每個人可以自己開關的 skill、MCP server 和 subagent{{end}}
+
+{{define "how-title"}}兩個檔案，一個指令{{end}}
+{{define "how-intro"}}團隊的檔案走 review，個人的檔案留在你的電腦上。<code>hearth sync</code> 讀這兩個檔，寫出每個 agent 的設定。{{end}}
+{{define "files-caption"}}兩個檔案{{end}}
+{{define "th-file"}}檔案{{end}}
+{{define "th-holds"}}內容{{end}}
+{{define "th-who"}}誰改{{end}}
+{{define "th-git"}}進 Git{{end}}
+{{define "team-holds"}}產品 repo、外部 skill、MCP server{{end}}
+{{define "team-who"}}團隊，走 PR{{end}}
+{{define "yes"}}是{{end}}
+{{define "local-holds"}}protocol、agent、選取的 repo、選用的 skill、MCP server、subagent{{end}}
+{{define "local-who"}}每個人自己{{end}}
+{{define "no"}}否{{end}}
+{{define "writes-caption"}}<code>hearth sync</code> 寫出哪些檔案{{end}}
+{{define "th-item"}}項目{{end}}
+{{define "how-note"}}這些檔案都被 git 忽略。hearth 只寫 Home Repo 裡面，不碰 <code>~/.claude</code>、<code>~/.codex</code>。{{end}}
+
+{{define "features-title"}}hearth 守住的六件事{{end}}
+{{define "f1-title"}}單一執行檔{{end}}
+{{define "f1-body"}}用 Go 寫，不用另外裝 Node.js 或 Python。{{end}}
+{{define "f2-title"}}團隊清單、個人選擇分開{{end}}
+{{define "f2-body"}}<code>hearth.toml</code> 跟程式碼一樣走 review；<code>hearth.local.toml</code> 被 git 忽略，個人設定不會混進共用 repo。{{end}}
+{{define "f3-title"}}一份定義，兩種 agent{{end}}
+{{define "f3-body"}}同一份 skill、MCP server、subagent 設定，同時產生給 Claude Code 和 Codex。{{end}}
+{{define "f4-title"}}skill 釘在 commit{{end}}
+{{define "f4-body"}}外部 skill 釘在指定的 commit，所有人跑同一個版本。{{end}}
+{{define "f5-title"}}檔案裡沒有秘密{{end}}
+{{define "f5-body"}}MCP 設定只寫環境變數名稱，沒有欄位可以放值。{{end}}
+{{define "f6-title"}}不蓋掉你手改的檔{{end}}
+{{define "f6-body"}}產生的檔被手改過，<code>hearth sync</code> 不覆寫也不刪，除非加 <code>--force</code>。{{end}}
+
+{{define "tui-title"}}同樣的選擇，在終端機裡做{{end}}
+{{define "tui-intro"}}不帶參數跑 <code>hearth</code>。Mine 分頁放你自己的選擇：<kbd>space</kbd> 開或關一項，<kbd>s</kbd> 同步。{{end}}
+{{define "tui-label"}}hearth 終端介面的 Mine 分頁：protocol 是 ssh，agent 是 claude 和 codex，開了 skill pdf 和 hearth、MCP server docs、subagent reviewer。窄螢幕可以左右捲動。{{end}}
+{{define "tui-hint"}}左右捲動終端畫面，可以看到 DETAIL 欄。{{end}}
+
+{{define "start-title"}}快速開始{{end}}
+{{define "from-source"}}從原始碼安裝：{{end}}
+{{define "step1-title"}}建立 Home Repo{{end}}
+{{define "step1-who"}}每個團隊做一次{{end}}
+{{define "step2-title"}}clone 產品{{end}}
+{{define "step-member"}}每位成員{{end}}
+{{define "step3-title"}}選 skill、MCP server 和 subagent{{end}}
+{{define "clone-placeholder"}}你的 Home Repo URL{{end}}
+{{define "qs-after"}}不帶參數跑 <code>hearth</code>，可以在終端介面做同樣的事。{{end}}
+
+{{define "releases"}}發布版本{{end}}
+{{define "notice"}}本站用 Cloudflare Web Analytics 統計瀏覽量，不設 cookie。{{end}}

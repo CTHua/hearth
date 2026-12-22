@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>404 · hearth</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      --canvas: #e9e3d9; --ink: #251a13; --muted: #64564a; --accent: #a83c0b; --line: rgb(37 26 19 / 0.13);
+    }
+    @media (prefers-color-scheme: dark) {
+      :root { --canvas: #1e1713; --ink: #f4ebdf; --muted: #bba996; --accent: #f4a53a; --line: rgb(244 235 223 / 0.12); }
+    }
+    body {
+      margin: 0; min-height: 100svh; display: grid; place-content: center; padding: 24px;
+      background: var(--canvas); color: var(--ink); font: 17px/1.6 system-ui, sans-serif;
+    }
+    main { max-width: 40rem; }
+    .mark { margin: 0; font-weight: 600; font-size: 26px; letter-spacing: -0.02em; }
+    h1 { margin: 40px 0 24px; font-weight: 500; font-size: clamp(64px, 14vw, 120px); line-height: 0.9; letter-spacing: -0.04em; }
+    p { margin: 0; }
+    ul { list-style: none; margin: 0; padding: 16px 0 0; border-top: 1px solid var(--line); }
+    li { padding: 8px 0; color: var(--muted); }
+    a { color: var(--accent); text-underline-offset: 4px; display: inline-block; min-height: 24px; }
+    a:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: 4px; }
+    footer { margin-top: 32px; font-size: 14px; color: var(--muted); }
+  </style>
+</head>
+<body>
+  <main>
+    <p class="mark">hearth</p>
+    <h1>404</h1>
+    <ul>
+      <li>Page not found. <a href="{{or .EnglishURL .Root}}">Back to the home page</a></li>
+      <li lang="zh-Hant-TW">找不到網頁。<a href="{{or .ChineseURL .Other}}">回到首頁</a></li>
+    </ul>
+    {{if .BeaconToken}}<footer>{{template "analytics" .}}</footer>{{end}}
+  </main>
+</body>
+</html>

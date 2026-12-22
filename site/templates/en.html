@@ -1,0 +1,91 @@
+{{define "title"}}hearth: one reviewed Home Repo for Claude Code and Codex{{end}}
+{{define "meta-description"}}hearth sets up and maintains a team's Home Repo: shared rules, skills, MCP servers and subagents, written out for Claude Code and Codex.{{end}}
+{{define "skip"}}Skip to content{{end}}
+{{define "home-label"}}hearth, top of page{{end}}
+{{define "nav-label"}}Main{{end}}
+{{define "nav-how"}}How it works{{end}}
+{{define "nav-start"}}Quick start{{end}}
+{{define "docs"}}<a href="https://github.com/CTHua/hearth/blob/main/README.md">Docs</a>{{end}}
+{{define "other"}}繁體中文{{end}}
+{{define "other-lang"}}zh-Hant-TW{{end}}
+{{define "theme-light"}}Light{{end}}
+{{define "theme-light-hint"}} theme, switch to dark{{end}}
+{{define "theme-dark"}}Dark{{end}}
+{{define "theme-dark-hint"}} theme, switch to light{{end}}
+{{define "copy"}}Copy{{end}}
+{{define "copied"}}Copied{{end}}
+{{define "copy-failed"}}Select and copy{{end}}
+{{define "copied-status"}}Copied to the clipboard{{end}}
+{{define "copy-failed-status"}}Copy failed; select the text instead{{end}}
+
+{{define "heading"}}Your team’s agent setup, in one repo{{end}}
+{{define "lede"}}Reviewed like code, written out for your agents.{{end}}
+{{define "lede-note"}}Currently supports Claude Code and Codex.{{end}}
+{{define "install-label"}}Install on macOS or Linux{{end}}
+{{define "install-note"}}Checks the SHA-256, installs into <code>~/.local/bin</code>, needs no sudo and leaves your shell profile alone.{{end}}
+{{define "gh-link"}}CTHua/hearth on GitHub{{end}}
+{{define "screenshot"}}The hearth desktop app after one sync. The Mine tab of the acme-home Home Repo reads 0 of 15 items need a look, lists repos grouped under storefront and platform, and shows the sync output on the right.{{end}}
+{{define "note-1"}}The Team tabs edit <code>hearth.toml</code>. That change goes through a pull request.{{end}}
+{{define "note-2"}}Your switches are saved in <code>hearth.local.toml</code>, which Git ignores.{{end}}
+{{define "note-3"}}One Sync writes the files for each agent you chose.{{end}}
+{{define "gui-status"}}The desktop app is still in development and is built from source. The install command gives you the CLI and the terminal UI.{{end}}
+{{define "fact-go"}}Written in Go, one binary{{end}}
+{{define "platforms"}}macOS and Linux, amd64 and arm64{{end}}
+{{define "license"}}MIT License{{end}}
+
+{{define "problem-title"}}Every engineer maintains their own setup{{end}}
+{{define "problem-big"}}Each person keeps their own Claude Code and Codex setup, so the team has no single reviewed source for its rules, skills, MCP servers and subagents.{{end}}
+{{define "problem-intro"}}hearth gives that setup a home: one Git repo that the team changes through pull requests. Personal choices never enter Git.{{end}}
+{{define "holds-label"}}What the Home Repo holds{{end}}
+{{define "holds-1"}}The rules, memory and workflows your engineers and agents share{{end}}
+{{define "holds-2"}}The list of product repos the team works on{{end}}
+{{define "holds-3"}}The skills, MCP servers and subagents each person can turn on{{end}}
+
+{{define "how-title"}}Two files and one command{{end}}
+{{define "how-intro"}}The team file goes through review. The personal file stays on your machine. <code>hearth sync</code> reads both and writes each agent’s config.{{end}}
+{{define "files-caption"}}The two files{{end}}
+{{define "th-file"}}File{{end}}
+{{define "th-holds"}}Holds{{end}}
+{{define "th-who"}}Who changes it{{end}}
+{{define "th-git"}}In Git{{end}}
+{{define "team-holds"}}product repos, external skills, MCP servers{{end}}
+{{define "team-who"}}the team, through a PR{{end}}
+{{define "yes"}}yes{{end}}
+{{define "local-holds"}}protocol, agents, chosen repos, enabled skills, MCP servers, subagents{{end}}
+{{define "local-who"}}each person{{end}}
+{{define "no"}}no{{end}}
+{{define "writes-caption"}}What <code>hearth sync</code> writes{{end}}
+{{define "th-item"}}Item{{end}}
+{{define "how-note"}}All of these are git-ignored. hearth writes only inside the Home Repo; it does not touch <code>~/.claude</code> or <code>~/.codex</code>.{{end}}
+
+{{define "features-title"}}Six rules hearth keeps{{end}}
+{{define "f1-title"}}One binary{{end}}
+{{define "f1-body"}}Written in Go. No Node.js or Python runtime to install.{{end}}
+{{define "f2-title"}}Team list, personal picks{{end}}
+{{define "f2-body"}}<code>hearth.toml</code> is reviewed like code. <code>hearth.local.toml</code> is git-ignored, so your setup never leaks into the shared repo.{{end}}
+{{define "f3-title"}}One definition, two agents{{end}}
+{{define "f3-body"}}Each skill, MCP server and subagent entry is written out for both Claude Code and Codex.{{end}}
+{{define "f4-title"}}Pinned skills{{end}}
+{{define "f4-body"}}External skills are pinned to a commit, so everyone runs the same version.{{end}}
+{{define "f5-title"}}No secrets in files{{end}}
+{{define "f5-body"}}MCP config names environment variables only; there is no field for a value.{{end}}
+{{define "f6-title"}}Your edits are safe{{end}}
+{{define "f6-body"}}<code>hearth sync</code> never overwrites or deletes a generated file you edited by hand, unless you pass <code>--force</code>.{{end}}
+
+{{define "tui-title"}}The same choices, from the terminal{{end}}
+{{define "tui-intro"}}Run <code>hearth</code> with no arguments. The Mine tab holds your picks: <kbd>space</kbd> turns one on or off, <kbd>s</kbd> syncs.{{end}}
+{{define "tui-label"}}hearth terminal UI, Mine tab: protocol ssh, agents claude and codex, skills pdf and hearth on, MCP server docs on, subagent reviewer on. Scrolls sideways on narrow screens.{{end}}
+{{define "tui-hint"}}Scroll the terminal sideways to read the detail column.{{end}}
+
+{{define "start-title"}}Quick start{{end}}
+{{define "from-source"}}From source: {{end}}
+{{define "step1-title"}}Create the Home Repo{{end}}
+{{define "step1-who"}}Once per team{{end}}
+{{define "step2-title"}}Clone the products{{end}}
+{{define "step-member"}}Each member{{end}}
+{{define "step3-title"}}Pick skills, MCP servers and subagents{{end}}
+{{define "clone-placeholder"}}your Home Repo URL{{end}}
+{{define "qs-after"}}Running <code>hearth</code> with no arguments opens the terminal UI, which does the same things.{{end}}
+
+{{define "releases"}}Releases{{end}}
+{{define "notice"}}This site counts page views with Cloudflare Web Analytics. It sets no cookies.{{end}}
