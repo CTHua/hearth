@@ -228,6 +228,7 @@ agent 請從 Home Repo 根目錄啟動。Claude Code 從 `products/<name>/` 啟�
 | Skill | `skill add`、`skill update`、`skill remove`、`skill enable`、`skill disable`、`skill sync`、`skill list` |
 | MCP server | `mcp add`、`mcp remove`、`mcp enable`、`mcp disable`、`mcp sync`、`mcp list` |
 | Subagent | `subagent enable`、`subagent disable`、`subagent sync`、`subagent list` |
+| VS Code | `code workspace` |
 | 個人設定 | `config protocol`、`config agents` |
 | 整個 repo | `init`、`sync`、`doctor`、`upgrade`、`ui`、`version` |
 
@@ -237,6 +238,7 @@ agent 請從 Home Repo 根目錄啟動。Claude Code 從 `products/<name>/` 啟�
 hearth skill add https://git.example.com/acme/skills.git --subdir pdf   # 釘在遠端 HEAD
 hearth skill add https://git.example.com/acme/toolkit.git               # 列出 repo 裡的 skill，多個就建成一個群組
 hearth skill enable toolkit                                             # 給群組名就開整組
+hearth code workspace                                                   # 根據 hearth.toml 的 repo 建立 hearth.code-workspace
 hearth mcp add docs --env-var DOCS_TOKEN -- npx -y @acme/docs-mcp       # stdio server
 hearth mcp add tracker --url https://mcp.example.com/mcp --bearer-token-env TRACKER_TOKEN
 hearth repo fix-remote            # origin 只差協定時，改成預期的 URL

@@ -16,12 +16,14 @@ import (
 	"strings"
 
 	"github.com/CTHua/hearth/internal/apperr"
+	"github.com/CTHua/hearth/internal/brand"
 	"github.com/CTHua/hearth/internal/config"
 	"github.com/CTHua/hearth/internal/dirlock"
 	"github.com/CTHua/hearth/internal/mcp"
 	"github.com/CTHua/hearth/internal/skill"
 	"github.com/CTHua/hearth/internal/subagent"
 	"github.com/CTHua/hearth/internal/version"
+	"github.com/CTHua/hearth/internal/workspace"
 )
 
 const (
@@ -110,6 +112,14 @@ func (s *Service) write(action func() error) error {
 		return struct{}{}, action()
 	})
 	return err
+}
+
+// CreateWorkspace writes the VS Code workspace file without replacing an
+// existing file.
+func (s *Service) CreateWorkspace() error {
+	return s.write(func() error {
+		return workspace.Create(s.home, brand.WorkspaceFile)
+	})
 }
 
 // Home returns the current home, falling back to the last good copy on error.

@@ -46,6 +46,8 @@ commands:
   repo fix-remote [<name>...]
                              point origin at the expected URL when only the
                              protocol differs
+  code workspace             create %[4]s from the repos in %[2]s; an existing file
+                             is left unchanged
   skill add <url> [--name <name>] [--commit <sha>] [--subdir <dir>]...
                              pin an external skill in %[2]s; without
                              --commit, the remote's HEAD commit. Without
@@ -190,6 +192,7 @@ func runCommand(ctx context.Context, s streams, g globals, rest []string) error 
 		"init":     runInit,
 		"clone":    runClone,
 		"repo":     runRepo,
+		"code":     runCode,
 		"skill":    runSkill,
 		"project":  runProject,
 		"store":    runStore,
@@ -216,7 +219,7 @@ func runCommand(ctx context.Context, s streams, g globals, rest []string) error 
 }
 
 func printUsage(w io.Writer) {
-	fmt.Fprintf(w, usageText, brand.Name, brand.TeamFile, brand.LocalFile)
+	fmt.Fprintf(w, usageText, brand.Name, brand.TeamFile, brand.LocalFile, brand.WorkspaceFile)
 }
 
 func runHelp(_ context.Context, s streams, _ globals, _ []string) error {
