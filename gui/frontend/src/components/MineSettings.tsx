@@ -5,6 +5,7 @@ import type { FolderSnapshot, Mine, Outcome } from "../lib/api";
 import { COMMAND_GROUPS } from "../lib/command-context";
 import { useFolder } from "../lib/folder-context";
 import { useJobBusy } from "../lib/job-context";
+import { lockable } from "../lib/lockable";
 
 // giturl.SSH and giturl.HTTPS; Detect runs as a job and saves what it finds.
 const PROTOCOLS = ["ssh", "https"];
@@ -16,6 +17,7 @@ export interface MineSettingsProps {
   choose: (call: (root: string) => Promise<Outcome<FolderSnapshot>>, unsynced: boolean) => void;
 }
 
+const INPUT = "accent-accent aria-disabled:cursor-not-allowed aria-disabled:opacity-50";
 const LABEL = "text-xs font-medium uppercase tracking-wide text-muted";
 
 /** The protocol and agent choices at the top of Mine. */
@@ -42,10 +44,12 @@ export default function MineSettings({ mine, busy: writing, choose }: MineSettin
               name={protocolName}
               value={protocol}
               checked={mine.protocol === protocol}
-              disabled={busy}
+              {...lockable(busy)}
               // Protocol is not a sync choice; the TUI does not mark it unsynced either.
-              onChange={() => choose((root) => setProtocol(root, protocol), false)}
-              className="accent-accent"
+              onChange={() => {
+                if (!busy) choose((root) => setProtocol(root, protocol), false);
+              }}
+              className={INPUT}
             />
             {protocol}
           </label>
@@ -72,9 +76,11 @@ export default function MineSettings({ mine, busy: writing, choose }: MineSettin
               <input
                 type="checkbox"
                 checked={on}
-                disabled={busy}
-                onChange={() => choose((root) => setAgent(root, agent, !on), true)}
-                className="accent-accent"
+                {...lockable(busy)}
+                onChange={() => {
+                  if (!busy) choose((root) => setAgent(root, agent, !on), true);
+                }}
+                className={INPUT}
               />
               {agent}
             </label>
