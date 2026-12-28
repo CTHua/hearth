@@ -237,3 +237,30 @@ func TestSetAgentPreservesExternalChoice(t *testing.T) {
 		t.Fatalf("after toggle: %+v, %v", got, err)
 	}
 }
+
+func TestListMCPAfterSync(t *testing.T) {
+	s := newService(t)
+	check := checkAction(t, s.Home().Root)
+	check(s.SetAgents(config.Agents()))
+	check(s.AddMCP(config.MCP{Name: "docs", Transport: config.TransportStdio, Command: "git"}))
+	check(onlyError(s.EnableMCP([]string{"docs"})))
+	expect := func(state string) {
+		t.Helper()
+		rows, err := s.ListMCP()
+		check(err)
+		if len(rows) != 1 || string(rows[0].State) != state {
+			t.Fatalf("want %s: %+v", state, rows)
+		}
+	}
+	expect("not-synced")
+	result, err := s.Sync(t.Context(), false, core.Output{Out: io.Discard, Err: io.Discard})
+	check(err)
+	if len(result.MCP.Warned) > 0 || len(result.MCP.Failed) > 0 {
+		t.Fatal(result.MCP)
+	}
+	expect("ok")
+	writeFile(t, filepath.Join(s.Home().Root, brand.StateFile), "not json")
+	if rows, err := s.ListMCP(); err == nil || len(rows) != 0 {
+		t.Fatalf("corrupt state: %+v, %v", rows, err)
+	}
+}

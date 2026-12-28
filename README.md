@@ -211,7 +211,7 @@ Start your agent from the Home Repo root. Claude Code started inside `products/<
 - **Repos, Skills, MCP** edit `hearth.toml`. `a` adds, `d` twice removes. The header counts changes since `HEAD`, and changed rows carry `+` (added) or `~` (changed).
 - `?` lists every key. `y` copies the selected row's URL through OSC 52. `m` turns the mouse off so you can select text.
 
-The add form for MCP servers takes a command, URL, and environment variable names. Set bearer tokens and header variables with `hearth mcp add`.
+The add form for MCP servers takes a command, URL, and environment variable names, and rejects quotes in the command. Set bearer tokens and header variables with `hearth mcp add`.
 
 ### Personal project UI
 

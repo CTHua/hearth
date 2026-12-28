@@ -80,9 +80,9 @@ func TestHomeSnapshot(t *testing.T) {
 	}
 	for i, row := range servers {
 		got := mine.MCP[i]
-		wantState := []string{"env-missing", "off"}[i]
+		wantState := []string{"not-synced", "off"}[i]
 		if got.Name != row.Name || got.Selected != row.Enabled || got.Status != wantState ||
-			!slices.Equal(got.Warnings, row.Warnings()) || got.Detail != strings.Join(row.Warnings(), "; ") {
+			!slices.Equal(got.Warnings, row.Warnings()) || got.Detail != row.Detail {
 			t.Fatal(got, row)
 		}
 		def := h.Team.MCP[i]
@@ -92,7 +92,8 @@ func TestHomeSnapshot(t *testing.T) {
 			t.Fatal(team, def)
 		}
 	}
-	if len(mine.MCP[0].Warnings) != 1 || !strings.Contains(mine.MCP[0].Warnings[0], unsetVar) ||
+	if !strings.Contains(mine.MCP[0].Detail, unsetVar) || !strings.Contains(mine.MCP[0].Detail, ".mcp.json") ||
+		len(mine.MCP[0].Warnings) != 1 || !strings.Contains(mine.MCP[0].Warnings[0], unsetVar) ||
 		!slices.Equal(s.Team.MCP[0].EnvNames, []string{setVar, unsetVar}) {
 		t.Fatal(mine.MCP, s.Team.MCP)
 	}

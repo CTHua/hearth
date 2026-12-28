@@ -221,7 +221,7 @@ func expectClipboard(t *testing.T, cmd tea.Cmd, want string) {
 
 func TestCopySendsURLOrMessage(t *testing.T) {
 	f := newFake()
-	f.servers[0].MissingCommand = "npx"
+	f.servers[0].Detail = "command npx not found in PATH"
 	m := newModel(f)
 	appURL := f.home.Team.Repos[0].URL
 	expectClipboard(t, press(m, "2", "y"), appURL)

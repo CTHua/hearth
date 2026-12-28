@@ -9,6 +9,7 @@ import (
 
 	"github.com/CTHua/hearth/internal/checkout"
 	"github.com/CTHua/hearth/internal/core"
+	"github.com/CTHua/hearth/internal/mcp"
 	"github.com/CTHua/hearth/internal/skill"
 	"github.com/CTHua/hearth/internal/subagent"
 )
@@ -38,15 +39,6 @@ const (
 	symbolWarn = "!"
 )
 
-// States the MCP rows of Mine show; skills and repos bring their own.
-const (
-	stateOK             = "ok"
-	stateOff            = "off"
-	stateStale          = "stale"
-	stateEnvMissing     = "env-missing"
-	stateCommandMissing = "command-missing"
-)
-
 var (
 	accent      = lipgloss.NewStyle().Foreground(colorAccent)
 	accentBold  = accent.Bold(true)
@@ -69,9 +61,9 @@ type cell struct {
 // statusCell is a state as symbol, word and color, never color alone.
 func statusCell(state string) cell {
 	switch state {
-	case stateOK:
+	case string(mcp.OK):
 		return cell{symbolOK + " " + state, colorOK}
-	case string(skill.Disabled), string(skill.NotInstalled), string(skill.LinkMissing), string(checkout.Missing), core.NotSelectedLabel, stateOff, string(subagent.NotSynced):
+	case string(skill.Disabled), string(skill.NotInstalled), string(skill.LinkMissing), string(checkout.Missing), core.NotSelectedLabel, string(mcp.Off), string(mcp.NotSynced):
 		return cell{symbolOff + " " + state, colorMuted}
 	case string(skill.PathConflict), string(skill.LinkConflict), string(skill.SkillInvalid), string(subagent.Invalid):
 		return cell{symbolErr + " " + state, colorErr}

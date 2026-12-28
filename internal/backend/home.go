@@ -3,22 +3,15 @@ package backend
 import (
 	"context"
 	"slices"
-	"strings"
 
-	"github.com/CTHua/hearth/internal/apperr"
 	"github.com/CTHua/hearth/internal/checkout"
 	"github.com/CTHua/hearth/internal/config"
 	"github.com/CTHua/hearth/internal/core"
-	"github.com/CTHua/hearth/internal/mcp"
 )
 
 const (
-	repoToClone    = "cloned by the next sync"
-	repoKept       = "not chosen; the checkout is kept"
-	mcpStale       = "stale"
-	mcpOff         = "off"
-	commandMissing = "command-missing"
-	mcpOK          = "ok"
+	repoToClone = "cloned by the next sync"
+	repoKept    = "not chosen; the checkout is kept"
 )
 
 func readHome(ctx context.Context, actions core.Actions) HomeSnapshot {
@@ -65,7 +58,10 @@ func readHome(ctx context.Context, actions core.Actions) HomeSnapshot {
 	snap.addProblem(err)
 	mine.MCP = make([]MineMCP, 0, len(servers))
 	for _, row := range servers {
-		mine.MCP = append(mine.MCP, mineMCP(row))
+		mine.MCP = append(mine.MCP, MineMCP{
+			Name: row.Name, Transport: row.Transport, Selected: row.Enabled, Stale: row.Stale,
+			Warnings: stringsList(row.Warnings()), Status: string(row.State), Detail: row.Detail,
+		})
 	}
 	subagents, err := actions.ListSubagents()
 	snap.addProblem(err)
@@ -110,24 +106,4 @@ func (s *HomeSnapshot) addProblem(err error) {
 			s.Problems = append(s.Problems, p)
 		}
 	}
-}
-
-func mineMCP(row mcp.Row) MineMCP {
-	warnings := stringsList(row.Warnings())
-	result := MineMCP{
-		Name: row.Name, Transport: row.Transport, Selected: row.Enabled, Stale: row.Stale,
-		Warnings: warnings, Detail: strings.Join(warnings, "; "), Status: mcpOK,
-	}
-	switch {
-	case row.Stale:
-		result.Status = mcpStale
-		result.Detail = mcp.StaleDetail(row.Name)
-	case !row.Enabled:
-		result.Status = mcpOff
-	case row.MissingCommand != "":
-		result.Status = commandMissing
-	case len(row.MissingEnv) > 0:
-		result.Status = string(apperr.EnvMissing)
-	}
-	return result
 }

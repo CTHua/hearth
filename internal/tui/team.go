@@ -202,10 +202,13 @@ func (m *Model) submitMCP(values []string) (tea.Cmd, error) {
 	return nil, nil
 }
 
-// newServer turns the MCP form into an entry. Quoting is not supported: an
-// argument with a space needs the CLI. Names are left for core to check.
+// newServer turns the MCP form into an entry. Both forms reject quotes
+// before splitting the command. Names are left for core to check.
 func newServer(values []string) (config.MCP, error) {
-	command := strings.Fields(values[1])
+	command, err := core.SplitMCPCommand(values[1])
+	if err != nil {
+		return config.MCP{}, err
+	}
 	url := strings.TrimSpace(values[2])
 	var envVars []string
 	for _, name := range strings.Split(values[3], envSep) {

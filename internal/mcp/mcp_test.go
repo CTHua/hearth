@@ -350,7 +350,10 @@ func TestMissingEnvIsWarnedByNameOnly(t *testing.T) {
 	if strings.Contains(res.stderr, "DOCS_TOKEN is not set") || strings.Contains(res.stdout+res.stderr+read(t, path(h, mcp.ClaudeFile)), value) {
 		t.Errorf("value leaked or set variable reported: %+v", res)
 	}
-	rows := mcp.Inspect(h)
+	rows, err := mcp.Inspect(h)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if len(rows) != len(servers) || !reflect.DeepEqual(rows[0].MissingEnv, []string{"DOCS_ORG"}) || rows[0].MissingCommand != "npx" || !rows[0].Enabled || rows[1].Enabled {
 		t.Errorf("rows %+v", rows)
 	}

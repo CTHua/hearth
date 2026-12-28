@@ -12,6 +12,17 @@ import (
 	"github.com/CTHua/hearth/internal/subagent"
 )
 
+// SplitMCPCommand splits a form's command on whitespace. The CLI takes
+// separate arguments and can preserve spaces and quotes inside them.
+func SplitMCPCommand(command string) ([]string, error) {
+	if strings.ContainsAny(command, `"'“”‘’`) {
+		return nil, apperr.New(apperr.Usage,
+			"quotes are not supported here; add a server whose arguments have spaces or quotes with `%s mcp add <name> -- <command> [args...]`",
+			brand.Name)
+	}
+	return strings.Fields(command), nil
+}
+
 // AddMCP adds a server to the team file. Mixing the transports' flags is
 // the CLI's to check; this checks the entry itself.
 func (s *Service) AddMCP(server config.MCP) error {
@@ -94,7 +105,7 @@ func (s *Service) ListMCP() ([]mcp.Row, error) {
 	if _, err := s.reload(); err != nil {
 		return nil, err
 	}
-	return mcp.Inspect(s.home), nil
+	return mcp.Inspect(s.home)
 }
 
 // SyncMCP writes or removes the generated MCP files of the chosen agents.

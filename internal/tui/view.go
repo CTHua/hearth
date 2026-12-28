@@ -600,7 +600,8 @@ func (m *Model) mineLines(b *rows) {
 	for _, cells := range serverCells {
 		b.item(cells, widths)
 	}
-	if len(serverCells) == 0 {
+	// As for the repos: the team file decides, not a listing that failed.
+	if len(serverCells) == 0 && len(m.snap.home.Team.MCP) == 0 {
 		b.text(gutter + muted.Render(fmt.Sprintf("   no MCP servers in %s; add one on the %s tab", brand.TeamFile, tabNames[tabMCP])))
 	}
 	b.text("")
@@ -692,32 +693,24 @@ func (m *Model) skillCells() [][]cell {
 func (m *Model) serverCells() [][]cell {
 	var cells [][]cell
 	for _, row := range m.snap.servers {
-		state, detail := serverState(row)
 		check := box(row.Enabled)
 		transport := row.Transport
 		if row.Stale {
 			check = cell{checkedBox, colorWarn}
 			transport = staleSource
 		}
-		cells = append(cells, []cell{check, {row.Name, nil}, {transport, colorMuted}, statusCell(state), {detail, colorMuted}})
+		cells = append(cells, []cell{check, {row.Name, nil}, {transport, colorMuted}, statusCell(string(row.State)), {serverDetail(row), colorMuted}})
 	}
 	return cells
 }
 
-// serverState is an MCP row's state word and the reason for it.
-func serverState(row mcp.Row) (string, string) {
-	warnings := strings.Join(row.Warnings(), "; ")
-	switch {
-	case row.Stale:
-		return stateStale, fmt.Sprintf("no such server in %s; space drops the choice", brand.TeamFile)
-	case !row.Enabled:
-		return stateOff, warnings
-	case row.MissingCommand != "":
-		return stateCommandMissing, warnings
-	case len(row.MissingEnv) > 0:
-		return stateEnvMissing, warnings
+// serverDetail is an MCP row's detail, which y copies too. A stale row names
+// the key that drops the choice here instead of the CLI command.
+func serverDetail(row mcp.Row) string {
+	if row.Stale {
+		return fmt.Sprintf("no such server in %s; space drops the choice", brand.TeamFile)
 	}
-	return stateOK, ""
+	return row.Detail
 }
 
 // changeCell marks a team-file entry that differs from HEAD.
