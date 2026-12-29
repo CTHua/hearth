@@ -265,8 +265,7 @@ func (m *Model) rowText() string {
 		if entry, found := team.FindMCP(server.Name); found && entry.Transport == config.TransportHTTP {
 			return entry.URL
 		}
-		_, detail := serverState(server)
-		return detail
+		return serverDetail(server)
 	case sectionSubagents:
 		return m.snap.subagents[index].FullDetail()
 	}

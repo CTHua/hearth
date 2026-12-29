@@ -289,6 +289,9 @@ export default function MineTab({ home, problemsOnly, onProblemsOnly }: MineTabP
   const keep = (item: HealthInput) => !problemsOnly || needsLook(classify(item));
   const shownServers = servers.filter((_, i) => keep(health.mcp[i]));
   const shownSubagents = subagents.filter((_, i) => keep(health.subagents[i]));
+  // When listing them fails, the problems above say why; the team file still has them.
+  const unlisted = servers.length === 0 && (home.team.mcp ?? []).length > 0;
+  const noServers = unlisted ? null : emptyLine(servers.length, shownServers.length, "No MCP servers in hearth.toml.");
   // Like the TUI's c: Clone takes every chosen repo without a checkout at once.
   const cloneable = repos.some((repo) => repo.selected && repo.status === STATUS_MISSING);
 
@@ -377,7 +380,7 @@ export default function MineTab({ home, problemsOnly, onProblemsOnly }: MineTabP
 
       <Section id={MINE_SECTION.mcp} title="MCP servers" aside={servers.length}>
         {problemAt("mcp")}
-        <CardList empty={emptyLine(servers.length, shownServers.length, "No MCP servers in hearth.toml.")}>
+        <CardList empty={noServers}>
           {shownServers.map((server) => {
             // A stale choice counts as on: switching it removes it.
             const on = server.selected || server.stale;

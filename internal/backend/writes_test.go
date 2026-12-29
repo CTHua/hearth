@@ -447,3 +447,29 @@ func TestMachineWriteSavedWhenRefreshFails(t *testing.T) {
 		t.Fatal(machine.Skills)
 	}
 }
+
+func TestMCPCommandQuotesAndBackslashes(t *testing.T) {
+	b := setup(t).backend
+	ctx := t.Context()
+	root := homeRepo(t)
+	file := filepath.Join(root, brand.TeamFile)
+	before := readText(t, file)
+	const want = "quotes are not supported here; add a server whose arguments have spaces or quotes with `" + brand.Name + " mcp add <name> -- <command> [args...]`"
+	for _, quote := range `"'“”‘’` {
+		form := backend.MCPForm{Name: "tools", Command: "tool a" + string(quote) + "b"}
+		res := b.AddMCP(ctx, root, form)
+		if res.Saved || res.Error == nil || res.Error.Category != "usage" || res.Error.Message != want {
+			t.Fatalf("quote %q: %+v", quote, res)
+		}
+		if readText(t, file) != before {
+			t.Fatalf("quote %q changed %s", quote, brand.TeamFile)
+		}
+	}
+	data(t, b.AddMCP(ctx, root, backend.MCPForm{Name: "tools", Command: `tool C:\dir\ --verbose`}))
+	home, err := config.Load(root, version.Current())
+	check(t, err)
+	server, found := home.Team.FindMCP("tools")
+	if !found || server.Command != "tool" || !slices.Equal(server.Args, []string{`C:\dir\`, "--verbose"}) {
+		t.Fatalf("written server: %+v", server)
+	}
+}

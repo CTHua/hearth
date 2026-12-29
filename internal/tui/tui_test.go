@@ -82,7 +82,10 @@ func newFake() *fake {
 		{Name: "notes", Source: skill.Team, Enabled: true, State: skill.OK},
 		{Name: brand.BuiltinSkill, Source: skill.Builtin, Enabled: true, State: skill.OK},
 	}
-	f.servers = []mcp.Row{{Name: "docs", Transport: config.TransportStdio}, {Name: "tracker", Transport: config.TransportHTTP, Enabled: true}}
+	f.servers = []mcp.Row{
+		{Name: "docs", Transport: config.TransportStdio, State: mcp.Off},
+		{Name: "tracker", Transport: config.TransportHTTP, Enabled: true, State: mcp.OK},
+	}
 	return f
 }
 
@@ -560,7 +563,7 @@ func TestViewFitsTerminal(t *testing.T) {
 	long := strings.Repeat("very-long-detail-", 10)
 	f.repos[0].Status.Detail = long
 	f.skills[0].Detail = long
-	f.servers[0].MissingEnv = []string{strings.Repeat("LONG_NAME_", 12)}
+	f.servers[0].Detail = strings.Repeat("LONG_NAME_", 12)
 	f.changes = []core.TeamChange{{Table: core.TableRepos, Name: long, Kind: core.Removed}}
 	for _, size := range [][2]int{{80, 24}, {100, 30}, {200, 50}} {
 		m := newModel(f)

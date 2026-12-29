@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -16,6 +17,7 @@ import (
 	"github.com/CTHua/hearth/internal/config"
 	"github.com/CTHua/hearth/internal/core"
 	"github.com/CTHua/hearth/internal/gitx"
+	"github.com/CTHua/hearth/internal/mcp"
 	"github.com/CTHua/hearth/internal/scaffold"
 	"github.com/CTHua/hearth/internal/tui"
 	"github.com/CTHua/hearth/internal/version"
@@ -331,7 +333,7 @@ func TestStatesHaveSymbolsAndWords(t *testing.T) {
 	f := newFake()
 	f.repos[0].Status.State = checkout.PathConflict
 	f.repos[1].Status.State = checkout.RemoteMismatch
-	f.servers[1].MissingEnv = []string{"TRACKER_TOKEN"}
+	f.servers[1].State = mcp.EnvMissing
 	// Tall enough for the server rows, under Mine's repo rows.
 	m := tallModel(f)
 	expectScreen(t, m, "✓ ok", "○ disabled", "○ off", "! env-missing")
@@ -404,4 +406,96 @@ func TestOneLineResultIsAToast(t *testing.T) {
 	if toast := all[len(all)-2]; !strings.Contains(toast, "protocol: https") {
 		t.Errorf("the line above the help line is %q", toast)
 	}
+}
+
+func TestMCPCommandQuotesAndBackslashes(t *testing.T) {
+	dir, service := realHome(t)
+	m := tui.New(t.Context(), service)
+	file := filepath.Join(dir, brand.TeamFile)
+	before := readFile(t, file)
+	const want = "quotes are not supported here; add a server whose arguments have spaces or quotes with `" + brand.Name + " mcp add <name> -- <command> [args...]`"
+	for _, quote := range `"'“”‘’` {
+		fillMCP(m, "tools", "tool a"+string(quote)+"b")
+		expectScreen(t, m, mcpTitle)
+		// Rejoin the wrapped message inside the form's vertical borders.
+		var content []string
+		for _, line := range lines(m) {
+			_, rest, ok := strings.Cut(line, "│")
+			if ok {
+				text, _, _ := strings.Cut(rest, "│")
+				content = append(content, strings.TrimSpace(text))
+			}
+		}
+		if !strings.Contains(strings.Join(content, " "), "error [usage] "+want) {
+			t.Fatalf("quote %q: %s", quote, screen(m))
+		}
+		if readFile(t, file) != before {
+			t.Fatalf("quote %q changed %s", quote, brand.TeamFile)
+		}
+		press(m, "esc")
+	}
+	fillMCP(m, "tools", `tool C:\dir\ --verbose`)
+	expectScreen(t, m, "added MCP server tools (stdio)")
+	server, found := loadHome(t, dir).Team.FindMCP("tools")
+	if !found || server.Command != "tool" || !slices.Equal(server.Args, []string{`C:\dir\`, "--verbose"}) {
+		t.Fatalf("written server: %+v", server)
+	}
+}
+
+func TestMineMCPFileStatus(t *testing.T) {
+	dir, service := realHome(t)
+	if err := service.SetAgents([]string{config.AgentClaude}); err != nil {
+		t.Fatal(err)
+	}
+	if err := service.AddMCP(config.MCP{Name: "tracker", Transport: config.TransportHTTP, URL: mcpURL}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.EnableMCP([]string{"tracker"}); err != nil {
+		t.Fatal(err)
+	}
+	m := tui.New(t.Context(), service)
+	m.Update(tea.WindowSizeMsg{Width: 140, Height: 50})
+	expectScreen(t, m, "tracker", "not-synced", mcp.ClaudeFile)
+	if err := os.WriteFile(filepath.Join(dir, mcp.ClaudeFile), []byte("manual"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	m = tui.New(t.Context(), service)
+	m.Update(tea.WindowSizeMsg{Width: 140, Height: 50})
+	expectScreen(t, m, "tracker", "generated-modified", mcp.ClaudeFile)
+}
+
+func TestMineWithBrokenStateDoesNotSayNoServers(t *testing.T) {
+	dir, service := realHome(t)
+	const empty = "no MCP servers in " + brand.TeamFile
+	open := func() *tui.Model {
+		m := tui.New(t.Context(), service)
+		m.Update(tea.WindowSizeMsg{Width: 140, Height: 50})
+		return m
+	}
+	expectScreen(t, open(), empty)
+	if err := service.AddMCP(config.MCP{Name: "tracker", Transport: config.TransportHTTP, URL: mcpURL}); err != nil {
+		t.Fatal(err)
+	}
+	state := filepath.Join(dir, filepath.FromSlash(brand.StateFile))
+	if err := os.MkdirAll(filepath.Dir(state), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(state, []byte("not json"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	m := open()
+	expectScreen(t, m, brand.StateFile)
+	if strings.Contains(screen(m), empty) {
+		t.Errorf("the team file has a server:\n%s", screen(m))
+	}
+}
+
+func TestStaleServerCopiesWhatTheRowSays(t *testing.T) {
+	f := newFake()
+	f.servers[0] = mcp.Row{Name: "gone", Enabled: true, Stale: true, State: mcp.Stale, Detail: mcp.StaleDetail("gone")}
+	m := tallModel(f)
+	m.Update(tea.WindowSizeMsg{Width: 140, Height: 50})
+	const want = "no such server in " + brand.TeamFile + "; space drops the choice"
+	expectScreen(t, m, want)
+	expectClipboard(t, press(m, "down", "down", "down", "down", "down", "down", "down", "down", "down", "down", "y"), want)
 }

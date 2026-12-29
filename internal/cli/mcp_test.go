@@ -335,3 +335,103 @@ func TestUnchosenAgentsOwnFileIsNotTouched(t *testing.T) {
 		t.Errorf("%+v", res)
 	}
 }
+
+func TestDoctorMCPSymlinkScope(t *testing.T) {
+	home := mcpHome(t)
+	run(t, "-C", home, "config", "agents", "codex").expect(t, exitOK, "")
+	file := at(home, mcp.ClaudeFile)
+	symlink(t, t.TempDir(), file)
+	res := run(t, "-C", home, "doctor")
+	res.expect(t, exitOK, "")
+	if strings.Contains(res.stdout+res.stderr, mcp.ClaudeFile) {
+		t.Fatalf("reported unchosen, unrecorded file: %+v", res)
+	}
+	run(t, "-C", home, "config", "agents", bothAgents).expect(t, exitOK, "")
+	checkConflict := func() {
+		t.Helper()
+		res := run(t, "-C", home, "doctor")
+		res.expect(t, exitFailed, "error [path-conflict] "+mcp.ClaudeFile+":")
+		if strings.Count(res.stdout+res.stderr, "[path-conflict]") != 1 {
+			t.Fatalf("expected one conflict: %+v", res)
+		}
+	}
+	checkConflict()
+	if err := os.Remove(file); err != nil {
+		t.Fatal(err)
+	}
+	run(t, "-C", home, "mcp", "sync").expect(t, exitOK, "")
+	if err := os.Remove(file); err != nil {
+		t.Fatal(err)
+	}
+	symlink(t, t.TempDir(), file)
+	run(t, "-C", home, "config", "agents", "codex").expect(t, exitOK, "")
+	checkConflict()
+}
+
+func TestDoctorMCPFiles(t *testing.T) {
+	home := mcpHome(t)
+	gittest.Unsetenv(t, "TRACKER_TOKEN")
+	res := run(t, "-C", home, "doctor")
+	res.expect(t, exitOK, "")
+	const envWarning = "warning: [env-missing] tracker: environment variable TRACKER_TOKEN"
+	if !strings.Contains(res.stdout, "warning: [not-synced] tracker:") || !strings.Contains(res.stdout, envWarning) {
+		t.Fatal(res.stdout)
+	}
+	run(t, "-C", home, "mcp", "sync").expect(t, exitOK, "")
+	write(t, at(home, mcp.ClaudeFile), "edited")
+	checkModified := func() result {
+		t.Helper()
+		res := run(t, "-C", home, "doctor")
+		res.expect(t, exitFailed, "error [generated-modified] "+mcp.ClaudeFile+":")
+		if strings.Count(res.stdout+res.stderr, "[generated-modified]") != 1 {
+			t.Fatalf("expected one file error: %+v", res)
+		}
+		return res
+	}
+	res = checkModified()
+	if !strings.Contains(res.stdout, envWarning) || strings.Contains(res.stdout, "[not-synced]") {
+		t.Fatal(res.stdout)
+	}
+	run(t, "-C", home, "mcp", "disable", "docs", "tracker").expect(t, exitOK, "")
+	checkModified()
+	run(t, "-C", home, "config", "agents", "none").expect(t, exitOK, "")
+	checkModified()
+}
+
+func TestMCPListAndDoctorRejectCorruptState(t *testing.T) {
+	home := mcpHome(t)
+	run(t, "-C", home, "mcp", "sync").expect(t, exitOK, "")
+	write(t, at(home, brand.StateFile), "not json")
+	for _, args := range [][]string{{"mcp", "list"}, {"doctor"}} {
+		res := run(t, append([]string{"-C", home}, args...)...)
+		res.expect(t, exitBad, "error [config] "+brand.StateFile)
+		if strings.Count(res.stderr, "error [config] "+brand.StateFile) != 1 {
+			t.Fatalf("%v reported the same state file more than once: %s", args, res.stderr)
+		}
+		if strings.Contains(res.stdout, "tracker") || strings.Contains(res.stdout, "docs") {
+			t.Fatalf("%v listed servers: %s", args, res.stdout)
+		}
+	}
+}
+
+func TestSyncClearsMCPNotSyncedWithoutWarning(t *testing.T) {
+	home := newHome(t)
+	run(t, "-C", home, "mcp", "add", "tracker", "--url", docsURL).expect(t, exitOK, "")
+	run(t, "-C", home, "config", "agents", bothAgents).expect(t, exitOK, "")
+	run(t, "-C", home, "mcp", "enable", "tracker").expect(t, exitOK, "")
+	res := run(t, "-C", home, "sync")
+	res.expect(t, exitOK, "")
+	if strings.Contains(res.stdout+res.stderr, "not-synced") || strings.Contains(res.stderr, "tracker") {
+		t.Fatalf("unexpected warning: %+v", res)
+	}
+	for _, file := range []string{mcp.ClaudeFile, mcp.CodexFile} {
+		if !strings.Contains(res.stdout, "mcp "+file+": wrote 1 server(s)\n") {
+			t.Fatal(res.stdout)
+		}
+	}
+	res = run(t, "-C", home, "doctor")
+	res.expect(t, exitOK, "")
+	if !strings.Contains(res.stdout, "ok: mcp server tracker (http)") || strings.Contains(res.stdout, "[not-synced] tracker") {
+		t.Fatal(res.stdout)
+	}
+}

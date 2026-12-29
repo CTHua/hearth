@@ -73,7 +73,10 @@ func (f SkillForm) params() (core.AddSkillParams, error) {
 }
 
 func (f MCPForm) server() (config.MCP, error) {
-	command := strings.Fields(f.Command)
+	command, err := core.SplitMCPCommand(f.Command)
+	if err != nil {
+		return config.MCP{}, err
+	}
 	url := strings.TrimSpace(f.URL)
 	var env []string
 	for name := range strings.SplitSeq(f.Env, ",") {

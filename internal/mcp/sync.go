@@ -53,26 +53,44 @@ func (t *tally) warn(e *apperr.Error) {
 // Plan makes the same per-agent decisions as Sync, without probing PATH or
 // the environment, writing files or changing the state.
 func Plan(home *config.Home, force bool) (genfile.Plan, error) {
-	return planFiles(home, choose(home), force)
+	plan, err := planFiles(home, choose(home), planOptions{force: force})
+	return plan.Plan, err
 }
 
-func planFiles(home *config.Home, sel selection, force bool) (genfile.Plan, error) {
-	plan, err := genfile.Begin(home.Root, "MCP")
+type planOptions struct {
+	force      bool
+	chosenOnly bool
+}
+
+// filePlan keeps the rendered bytes for inspection as well as the decisions
+// sync applies. Only the chosen agents have entries in wanted.
+type filePlan struct {
+	genfile.Plan
+	wanted map[string][]byte
+}
+
+func planFiles(home *config.Home, sel selection, opts planOptions) (filePlan, error) {
+	base, err := genfile.Begin(home.Root, "MCP")
+	plan := filePlan{Plan: base, wanted: make(map[string][]byte)}
 	if err != nil || plan.Blocked() {
 		return plan, err
 	}
 	for _, tg := range targets {
 		wanted := slices.Contains(home.Personal.Agents, tg.agent)
+		if !wanted && opts.chosenOnly {
+			continue
+		}
 		var content []byte
 		if wanted {
 			content, err = tg.render(sel.servers)
+			plan.wanted[tg.rel] = content
 			if err != nil {
 				e := apperr.ForRepo(apperr.Env, tg.rel, "%v", err)
 				plan.Files = append(plan.Files, genfile.File{Path: tg.rel, Status: genfile.Conflict, Problem: e})
 				continue
 			}
 		}
-		f := genfile.Decide(home.Root, tg.rel, wanted, content, plan.State, force)
+		f := genfile.Decide(home.Root, tg.rel, wanted, content, plan.State, opts.force)
 		if f.Path != "" {
 			plan.Files = append(plan.Files, f)
 		}
@@ -96,10 +114,8 @@ func Sync(home *config.Home, force bool, out io.Writer, errw io.Writer) (Result,
 	for _, name := range sel.stale {
 		t.warn(apperr.ForRepo(apperr.Unknown, name, "%s", StaleDetail(name)))
 	}
-	for _, row := range Inspect(home) {
-		if !row.Enabled || row.Stale {
-			continue
-		}
+	for _, server := range sel.servers {
+		row := environment(home.Root, server)
 		for _, warning := range row.Warnings() {
 			t.warn(apperr.ForRepo(apperr.EnvMissing, row.Name, "%s", warning))
 		}
@@ -107,7 +123,7 @@ func Sync(home *config.Home, force bool, out io.Writer, errw io.Writer) (Result,
 	if len(sel.servers) > 0 && len(home.Personal.Agents) == 0 {
 		fmt.Fprintf(out, "mcp: servers are enabled but no agent is chosen; choose one with `%s config agents`\n", brand.Name)
 	}
-	plan, err := planFiles(home, sel, force)
+	plan, err := planFiles(home, sel, planOptions{force: force})
 	if err != nil {
 		return Result{}, err
 	}

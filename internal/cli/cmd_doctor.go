@@ -99,8 +99,14 @@ func runDoctor(ctx context.Context, s streams, g globals, args []string) error {
 	}
 	// Before the git check returns: these need no git.
 	checkDescriptions(report, home)
-	checkMCP(report, home)
-	checkSubagents(report, home)
+	mcpErr := checkMCP(report, home)
+	if mcpErr != nil {
+		report.setup(mcpErr)
+	}
+	// Both inspections read the same state file. Report a broken one once.
+	if err := checkSubagents(report, home); err != nil && (mcpErr == nil || err.Error() != mcpErr.Error()) {
+		report.setup(err)
+	}
 	if git == nil {
 		report.warn("checkouts not checked because git is missing")
 		return report.exit()
@@ -155,34 +161,44 @@ func checkDescriptions(report *doctorReport, home *config.Home) {
 	}
 }
 
-// checkMCP reports only the chosen servers. A missing variable or command
-// is only a warning: many variables are set only in some shells. Names are
-// printed, never values.
-func checkMCP(report *doctorReport, home *config.Home) {
-	for _, row := range mcp.Inspect(home) {
-		switch {
-		case !row.Enabled:
+// checkMCP reports file failures once per path, including files left by
+// deselected agents. Environment warnings are per enabled server.
+func checkMCP(report *doctorReport, home *config.Home) error {
+	rows, problems, err := mcp.InspectForDoctor(home)
+	if err != nil {
+		return err
+	}
+	for _, problem := range problems {
+		report.checkoutFailed(problem)
+	}
+	for _, row := range rows {
+		if !row.Enabled {
 			continue
-		case row.Stale:
-			report.warn("[%s] %s: %s", apperr.Unknown, row.Name, mcp.StaleDetail(row.Name))
-		case len(row.Warnings()) == 0:
+		}
+		if row.Stale {
+			report.warn("[%s] %s: %s", apperr.Unknown, row.Name, row.Detail)
+			continue
+		}
+		if row.State == mcp.OK {
 			report.ok("mcp server %s (%s)", row.Name, row.Transport)
-		default:
-			for _, warning := range row.Warnings() {
-				report.warn("[%s] %s: %s", apperr.EnvMissing, row.Name, warning)
-			}
+		}
+		if row.NotSyncedDetail != "" {
+			report.warn("[%s] %s: %s", mcp.NotSynced, row.Name, row.NotSyncedDetail)
+		}
+		for _, warning := range row.Warnings() {
+			report.warn("[%s] %s: %s", apperr.EnvMissing, row.Name, warning)
 		}
 	}
+	return nil
 }
 
 // checkSubagents reports the chosen subagents, every invalid source file,
 // and every generated file sync would refuse to touch, chosen or not: an
 // invalid one that is chosen fails sync, one that is not is only a warning.
-func checkSubagents(report *doctorReport, home *config.Home) {
+func checkSubagents(report *doctorReport, home *config.Home) error {
 	rows, err := subagent.Inspect(home)
 	if err != nil {
-		report.setup(err)
-		return
+		return err
 	}
 	for _, row := range rows {
 		if row.Stale {
@@ -204,6 +220,7 @@ func checkSubagents(report *doctorReport, home *config.Home) {
 			report.checkoutFailed(apperr.ForRepo(apperr.Category(row.State), row.Name, "%s", row.Detail))
 		}
 	}
+	return nil
 }
 
 func checkGit(ctx context.Context, report *doctorReport) *gitx.Git {
