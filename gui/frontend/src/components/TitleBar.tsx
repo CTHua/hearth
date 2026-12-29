@@ -149,6 +149,17 @@ export default function TitleBar({ tabs, active, unsynced, onActivate, onClose, 
     if (switcherDisabled && hostMenuOpen) closeHostMenu(false);
   }, [switcherDisabled, hostMenuOpen, closeHostMenu]);
 
+  // Keeps the active tab in view: when another one is picked, when the bar
+  // gets narrower, and when an unsynced dot widens any tab and moves the rest.
+  const nav = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const tab = nav.current?.querySelector("[aria-current=page]");
+    if (nav.current === null || !tab) return;
+    const observer = new ResizeObserver(() => tab.scrollIntoView({ block: "nearest", inline: "nearest" }));
+    for (const element of [nav.current, ...nav.current.children]) observer.observe(element);
+    return () => observer.disconnect();
+  }, [active, tabs.roots]);
+
   const machineLabel = host.state.target === "" ? "This machine" : host.state.target;
   const warn = menuHasProblems(menu);
   return (
@@ -156,7 +167,7 @@ export default function TitleBar({ tabs, active, unsynced, onActivate, onClose, 
       className={`drag-region flex h-[52px] shrink-0 items-end gap-2 bg-band pr-4 text-band-ink ${LIGHTS_INSET}`}
       onMouseDown={preventDragSelection}
     >
-      <nav aria-label="Open folders" className="flex min-w-0 items-end gap-1 overflow-x-auto [scrollbar-width:none]">
+      <nav ref={nav} aria-label="Open folders" className="flex min-w-0 items-end gap-1 overflow-x-auto [scrollbar-width:none]">
         <Tab
           label={machineLabel}
           title={host.state.target === "" ? "This machine" : `This machine: ${host.state.target}`}

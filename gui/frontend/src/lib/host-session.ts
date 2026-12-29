@@ -55,6 +55,47 @@ export async function duringHostChange<T>(call: () => Promise<T>): Promise<T> {
 
 const marks = new Map<string, ReadonlyMap<string, string>>();
 const empty = new Map<string, string>();
+const restored = new Set<string>();
+
+function marksKey(target: string): string {
+  return target === "" ? "unsynced" : `unsynced:${target}`;
+}
+
+function readMarks(target: string): [string, string][] {
+  try {
+    // Reading window.localStorage itself can throw (SecurityError).
+    const parsed: unknown = JSON.parse(localStorage.getItem(marksKey(target)) ?? "[]");
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter(
+      (item): item is [string, string] =>
+        Array.isArray(item) && item.length === 2 && item.every((part) => typeof part === "string" && part !== ""),
+    );
+  } catch {
+    // Storage disabled, or a value this version did not write: start without marks.
+    return [];
+  }
+}
+
+function saveMarks(target: string, next: ReadonlyMap<string, string>): void {
+  try {
+    if (next.size === 0) localStorage.removeItem(marksKey(target));
+    else localStorage.setItem(marksKey(target), JSON.stringify([...next]));
+  } catch {
+    // Not saved: the marks still work until the window reloads.
+  }
+}
+
+/**
+ * Reads the marks an earlier window saved for target, once per target. Only
+ * folders keep accepts come back, and the others are forgotten: a mark of a
+ * folder without a tab would ask to sync on every close, even after the
+ * folder is gone, with nothing on screen to clear it from.
+ */
+export function restoreUnsynced(target: string, keep: (root: string, mode: string) => boolean): void {
+  if (restored.has(target)) return;
+  restored.add(target);
+  setUnsyncedFor(target, new Map(readMarks(target).filter(([root, mode]) => keep(root, mode))));
+}
 
 export function unsyncedFor(target: string): ReadonlyMap<string, string> {
   return marks.get(target) ?? empty;
@@ -63,6 +104,7 @@ export function unsyncedFor(target: string): ReadonlyMap<string, string> {
 export function setUnsyncedFor(target: string, next: ReadonlyMap<string, string>): void {
   if (next.size === 0) marks.delete(target);
   else marks.set(target, next);
+  saveMarks(target, next);
 }
 
 export interface FolderWriteTarget {

@@ -28,6 +28,7 @@ import {
   JOB_SYNC_HOME,
   JOB_SYNC_PROJECT,
   MODE_HOME,
+  MODE_PROJECT,
   SYNC_OK,
   closeWindow,
   deleteHost,
@@ -67,7 +68,7 @@ import type { Command } from "./lib/commands";
 import { AppContext, FolderContext, MachineContext } from "./lib/folder-context";
 import type { AppActions, FolderActions, MachineActions } from "./lib/folder-context";
 import { baseName } from "./lib/format";
-import { activeSession, onWritingChange, setUnsyncedFor, unsyncedFor, writing as writeInFlight } from "./lib/host-session";
+import { activeSession, onWritingChange, restoreUnsynced, setUnsyncedFor, unsyncedFor, writing as writeInFlight } from "./lib/host-session";
 import { STATUS_DISCONNECTED, hostLabel, hostUnavailable } from "./lib/host-status";
 import { JobContext } from "./lib/job-context";
 import { trackerFor } from "./lib/job-tracker";
@@ -111,6 +112,15 @@ function tabSelection(key: string): Selection {
   return key === MACHINE_TAB ? { kind: "machine" } : { kind: "folder", path: key, tab: key };
 }
 
+/** target's unsynced marks; the first call per target also restores the saved ones of open tabs. */
+function savedUnsynced(target: string, roots: readonly string[]): ReadonlyMap<string, string> {
+  restoreUnsynced(
+    target,
+    (root, mode) => (mode === MODE_HOME || mode === MODE_PROJECT) && roots.some((open) => sameRoot(open, root)),
+  );
+  return unsyncedFor(target);
+}
+
 export default function App() {
   // The host the window manages. Tabs, unsynced marks and the output panel
   // belong to it; hostRef is the same for callbacks that run between renders.
@@ -146,9 +156,11 @@ export default function App() {
   const [listProblems, setListProblems] = useState<Problem[]>([]);
   // The current host's folder roots with saved choices that no successful
   // sync has applied, and each one's mode for syncing it before close. Kept
-  // for the session only, like the TUI's, in lib/host-session.ts per host;
-  // this state only re-renders them. Closing a tab keeps its mark.
-  const [unsynced, setUnsynced] = useState<ReadonlyMap<string, string>>(() => unsyncedFor(LOCAL_HOST.target));
+  // per host in lib/host-session.ts, which also saves them for the next start;
+  // this state only re-renders them. Closing a tab keeps its mark until then.
+  const [unsynced, setUnsynced] = useState<ReadonlyMap<string, string>>(() =>
+    savedUnsynced(LOCAL_HOST.target, tabs.roots),
+  );
   const [closing, setClosing] = useState(false);
   // One panel per host and connection; switching back shows the last finished job again.
   const tracker = useMemo(
@@ -604,7 +616,7 @@ export default function App() {
         const loaded = loadTabs(() => localStorage, next.target);
         tabsRef.current = loaded;
         setTabsState(loaded);
-        setUnsynced(unsyncedFor(next.target));
+        setUnsynced(savedUnsynced(next.target, loaded.roots));
       }
       void refreshFolders();
       select(tabSelection(tabsRef.current.active), "read");
@@ -958,7 +970,7 @@ export default function App() {
             </FolderContext.Provider>
           </MachineContext.Provider>
         </main>
-        <OutputPanel key={hostKey} />
+        <OutputPanel key={hostKey} activeTab={activeTab} />
       </div>
       <JobResults key={hostKey} />
       {closing && <ClosePrompt folders={unsyncedFolders} onCancel={() => setClosing(false)} />}

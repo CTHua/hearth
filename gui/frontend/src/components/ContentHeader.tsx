@@ -16,9 +16,11 @@ export interface ContentHeaderProps {
 export default function ContentHeader({ title, subtitle, mode, loading, onRefresh, actions }: ContentHeaderProps) {
   return (
     <header className="flex flex-wrap items-end gap-x-6 gap-y-3 px-8 pb-5 pt-7">
-      <div className="min-w-0 flex-1">
-        <h1 className="flex items-center gap-3 font-display text-[30px] font-semibold leading-[1.1] tracking-[-0.03em] text-ink">
-          <span className="truncate">{title}</span>
+      <div className="min-w-0 grow basis-80">
+        <h1 className="flex items-center gap-3 font-display text-[30px] font-semibold leading-[1.25] tracking-[-0.03em] text-ink">
+          <span className="truncate" title={title}>
+            {title}
+          </span>
           {mode !== undefined && <Badge tone="muted">{mode}</Badge>}
         </h1>
         {subtitle !== undefined && (

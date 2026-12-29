@@ -40,7 +40,7 @@ export default function ItemCard({
 }: ItemCardProps) {
   return (
     <li
-      className={`grid min-h-14 grid-cols-[minmax(0,150px)_minmax(0,1fr)_auto] items-center gap-4 rounded-2xl border border-line py-2.5 pl-2.5 pr-4 ${
+      className={`grid min-h-14 grid-cols-[minmax(0,184px)_minmax(0,1fr)_auto] items-center gap-4 rounded-2xl border border-line py-2.5 pl-2.5 pr-4 ${
         health === "off" ? "bg-surface" : "bg-raised"
       } ${member ? "ml-7" : ""}`}
     >

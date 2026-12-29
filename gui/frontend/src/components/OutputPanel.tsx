@@ -27,6 +27,7 @@ import { forceOffer } from "../lib/force-offer";
 import { baseName } from "../lib/format";
 import { useJobTracker, useJobView } from "../lib/job-context";
 import type { JobView } from "../lib/job-tracker";
+import { MACHINE_TAB, sameRoot } from "../lib/open-tabs";
 import { shortcutLabel } from "../lib/shortcuts";
 
 const KIND_LABELS: Record<string, string> = {
@@ -63,13 +64,24 @@ function title(view: JobView): string {
   return view.path === "" ? label : `${label} · ${baseName(view.path)}`;
 }
 
+/** The job belongs to the tab on screen; one without a folder, such as Sync all projects, to This machine. */
+function belongsTo(view: JobView, activeTab: string | null): boolean {
+  if (activeTab === null) return false;
+  return view.path === "" ? activeTab === MACHINE_TAB : sameRoot(activeTab, view.path);
+}
+
+export interface OutputPanelProps {
+  /** The highlighted tab; null while a folder that has no tab yet is being opened. */
+  activeTab: string | null;
+}
+
 /**
  * The current or last job's output. One element at every width (see
  * .app-output in index.css): a right column from 1280px, below that a bottom
  * panel that collapses to its header row. Only CSS moves it, so the log and
  * its scroll position survive a resize.
  */
-export default function OutputPanel() {
+export default function OutputPanel({ activeTab }: OutputPanelProps) {
   const view = useJobView();
   const [open, setOpen] = useState(false);
 
@@ -83,7 +95,7 @@ export default function OutputPanel() {
   const hidden = view.truncated && view.lines.length > 0 ? view.lines[0].seq - 1 : 0;
   return (
     <section aria-label="Output panel" className="app-output flex min-h-0 flex-col border-t border-line bg-surface">
-      <PanelBar view={view} open={open} onToggle={() => setOpen(!open)} />
+      <PanelBar view={view} listed={belongsTo(view, activeTab)} open={open} onToggle={() => setOpen(!open)} />
       <div className={`output-body min-h-0 flex-1 flex-col gap-2 px-4 pb-4 ${open ? "flex" : "is-collapsed flex"}`}>
         {view.jobId === 0 ? (
           <p className="px-1 text-[12.5px] text-muted">No job has run in this session.</p>
@@ -102,11 +114,13 @@ export default function OutputPanel() {
 
 interface PanelBarProps {
   view: JobView;
+  /** The command palette lists the result's actions too. */
+  listed: boolean;
   open: boolean;
   onToggle: () => void;
 }
 
-function PanelBar({ view, open, onToggle }: PanelBarProps) {
+function PanelBar({ view, listed, open, onToggle }: PanelBarProps) {
   const result = view.result;
   return (
     <div className="flex flex-wrap items-center gap-2 px-4 py-3">
@@ -125,7 +139,7 @@ function PanelBar({ view, open, onToggle }: PanelBarProps) {
       <StatusChip view={view} />
       <div className="ml-auto flex items-center gap-2">
         {view.running && <CancelButton view={view} />}
-        {result !== null && <ResultActions view={view} result={result} />}
+        {result !== null && <ResultActions view={view} result={result} listed={listed} />}
       </div>
     </div>
   );
@@ -197,12 +211,13 @@ function CancelButton({ view }: { view: JobView }) {
 interface ResultActionsProps {
   view: JobView;
   result: JobResult;
+  listed: boolean;
 }
 
 // View result also reaches a result recovered from JobState after a reload.
 // Force… opens the Force dialog with the result's own targets while it is
 // fresh; once a job or a write has run since, Sync again plans afresh.
-function ResultActions({ view, result }: ResultActionsProps) {
+function ResultActions({ view, result, listed }: ResultActionsProps) {
   const tracker = useJobTracker();
   const palette = usePalette();
   const mounted = useMounted();
@@ -222,7 +237,8 @@ function ResultActions({ view, result }: ResultActionsProps) {
   const again = () => void syncAgain();
   const viewResult = () => tracker.showResult(result);
 
-  // The same actions as the buttons below, listed only while each is shown.
+  // The same actions as the buttons below, listed only while each is shown and
+  // the job's own tab is: the panel's title names the folder, the palette does not.
   const commands: Command[] = [];
   if (offer?.kind === "force") {
     commands.push({ id: "force", title: "Force…", group: COMMAND_GROUPS.actions, write: true, run: force });
@@ -233,7 +249,7 @@ function ResultActions({ view, result }: ResultActionsProps) {
   if (result.sync !== null) {
     commands.push({ id: "view-result", title: "View result", group: COMMAND_GROUPS.actions, write: false, run: viewResult });
   }
-  useCommands("output-result", commands);
+  useCommands("output-result", listed ? commands : []);
 
   return (
     <>
