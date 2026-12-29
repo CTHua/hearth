@@ -16,6 +16,8 @@ const (
 	TeamFile = "hearth.toml"
 	// LocalFile is the personal, gitignored settings file next to TeamFile.
 	LocalFile = "hearth.local.toml"
+	// WorkspaceFile is the VS Code workspace generated from TeamFile.
+	WorkspaceFile = "hearth.code-workspace"
 
 	// MinVersionKey is the team-file key naming the lowest release that may read it.
 	MinVersionKey = "min_hearth_version"

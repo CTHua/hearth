@@ -230,6 +230,7 @@ In a personal project (a Git worktree outside a Home Repo), `hearth` in a termin
 | Skills | `skill add`, `skill update`, `skill remove`, `skill enable`, `skill disable`, `skill sync`, `skill list` |
 | MCP servers | `mcp add`, `mcp remove`, `mcp enable`, `mcp disable`, `mcp sync`, `mcp list` |
 | Subagents | `subagent enable`, `subagent disable`, `subagent sync`, `subagent list` |
+| VS Code | `code workspace` |
 | Personal | `config protocol`, `config agents` |
 | Whole repo | `init`, `sync`, `doctor`, `upgrade`, `ui`, `version` |
 
@@ -239,6 +240,7 @@ In a personal project (a Git worktree outside a Home Repo), `hearth` in a termin
 hearth skill add https://git.example.com/acme/skills.git --subdir pdf   # pins the remote's HEAD
 hearth skill add https://git.example.com/acme/toolkit.git               # lists its skills; several become one group
 hearth skill enable toolkit                                             # a group's name enables all of its skills
+hearth code workspace                                                   # creates hearth.code-workspace from hearth.toml repos
 hearth mcp add docs --env-var DOCS_TOKEN -- npx -y @acme/docs-mcp       # stdio server
 hearth mcp add tracker --url https://mcp.example.com/mcp --bearer-token-env TRACKER_TOKEN
 hearth repo fix-remote            # points origin at the expected URL when only the protocol differs

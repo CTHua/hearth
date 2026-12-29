@@ -105,6 +105,25 @@ func TestVersionHelpAndUnknownCommand(t *testing.T) {
 	run(t, "-x").expect(t, exitBad, "error [usage]")
 }
 
+func TestCodeWorkspace(t *testing.T) {
+	help := run(t, "help")
+	if !strings.Contains(help.stdout, "create "+brand.WorkspaceFile+" from the repos in "+brand.TeamFile) ||
+		!strings.Contains(help.stdout, "choose skills in "+brand.LocalFile) {
+		t.Fatalf("incorrect file names in help: %s", help.stdout)
+	}
+	home := newHome(t)
+	run(t, "-C", home, "repo", "add", appHTTPS, "--branch", "main").expect(t, exitOK, "")
+	r := run(t, "-C", home, "code", "workspace")
+	r.expect(t, exitOK, "")
+	if r.stdout != "created "+brand.WorkspaceFile+"\n" {
+		t.Fatalf("stdout: %q", r.stdout)
+	}
+	if got := read(t, filepath.Join(home, brand.WorkspaceFile)); !strings.Contains(got, `"path": "products/app"`) {
+		t.Fatalf("workspace: %s", got)
+	}
+	run(t, "-C", home, "code", "workspace").expect(t, exitBad, "already exists; left unchanged")
+}
+
 func TestInitRefusesNonEmptyDirectory(t *testing.T) {
 	dir := t.TempDir()
 	write(t, filepath.Join(dir, "keep"), "x")
